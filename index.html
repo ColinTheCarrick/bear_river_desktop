@@ -1,0 +1,1444 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore current and historical streamflow across the Bear River basin.">
+  <title>Bear River Expedition</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  <style>
+    :root {
+      --ink:#173633;--muted:#667b77;--paper:#fff;--canvas:#eef3ef;--line:#d7e2dc;
+      --river:#2f7774;--river-dark:#195652;--below:#6f4e78;--normal:#3e7c5a;
+      --above:#b86d37;--unknown:#767b79;--shadow:0 14px 35px rgba(27,59,54,.08);--radius:18px;
+    }
+    *{box-sizing:border-box} body{margin:0;color:var(--ink);background:var(--canvas);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.45}
+    button,select,input{font:inherit} button,select{color:inherit}
+    button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid rgba(47,119,116,.28);outline-offset:2px}
+    .topbar{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:18px clamp(18px,4vw,52px);color:#f8fbf9;background:#163f3b;border-bottom:4px solid #d1a766}
+    .brand{display:flex;align-items:center;gap:13px;min-width:0}.brand-mark{display:grid;width:52px;height:52px;flex:0 0 auto;place-items:center;overflow:hidden;border-radius:16px;background:#f4ead5}.brand-mark svg{width:48px;height:48px}.brand-copy{min-width:0}.brand-copy h1{margin:0;font-family:Georgia,serif;font-size:clamp(1.25rem,3vw,1.8rem);letter-spacing:-.02em}.brand-copy p{margin:2px 0 0;color:#c9dcda;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase}
+    .refresh{display:flex;align-items:center;gap:9px;white-space:nowrap;color:#dce9e7;font-size:.83rem}.refresh-dot{width:8px;height:8px;border-radius:50%;background:#8ec5a5;box-shadow:0 0 0 4px rgba(142,197,165,.13)}
+    main{width:min(1520px,100%);margin:0 auto;padding:22px clamp(14px,3vw,38px) 44px}.prototype-note{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;padding:10px 14px;color:#664c24;background:#fff7e8;border:1px solid #ead6ae;border-radius:12px;font-size:.84rem}.prototype-note strong{color:#4e391a}.prototype-note span:last-child{color:#876f48}
+    .workspace{display:grid;grid-template-columns:minmax(185px,230px) minmax(420px,1fr) minmax(280px,355px);gap:16px;align-items:stretch}.card{background:var(--paper);border:1px solid rgba(196,211,204,.9);border-radius:var(--radius);box-shadow:var(--shadow)}
+    .controls{padding:20px}.eyebrow{margin:0 0 6px;color:var(--river);font-size:.72rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.section-title{margin:0;font-family:Georgia,serif;font-size:1.2rem}.section-intro{margin:6px 0 19px;color:var(--muted);font-size:.83rem}.field{margin-top:17px}.field-label{display:block;margin-bottom:7px;font-size:.78rem;font-weight:750}
+    select{width:100%;padding:10px 34px 10px 11px;border:1px solid #cbd9d3;border-radius:10px;background:#fff;font-size:.84rem}.segmented{display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:11px;background:#edf3f0}.segmented button{padding:8px 5px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;font-size:.78rem;font-weight:700}.segmented button.active{color:#fff;background:var(--river-dark);box-shadow:0 3px 9px rgba(25,86,82,.18)}.divider{height:1px;margin:20px 0;background:var(--line)}
+    .legend{display:grid;gap:10px;margin-top:12px}.legend-row{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#4e6561;font-size:.76rem}.legend-name{display:flex;align-items:center;gap:8px}.legend-dot{width:10px;height:10px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px currentColor}.below{color:var(--below);background:var(--below)}.normal{color:var(--normal);background:var(--normal)}.above{color:var(--above);background:var(--above)}.unknown{color:var(--unknown);background:var(--unknown)}
+    .map-card{position:relative;min-height:570px;overflow:hidden;background:#dfe8e2}.map-toolbar{position:absolute;z-index:3;top:14px;left:14px;right:14px;display:grid;grid-template-columns:1fr auto 1fr;gap:10px;pointer-events:none}.map-toolbar #map-count{grid-column:2}.map-toolbar>:last-child{grid-column:3;justify-self:end}.map-pill{display:flex;align-items:center;gap:7px;padding:8px 11px;border:1px solid rgba(190,207,199,.9);border-radius:11px;background:rgba(255,255,255,.93);box-shadow:0 6px 18px rgba(37,69,62,.09);font-size:.76rem;font-weight:700}.map-pill .count{color:var(--river)}.map-canvas{position:absolute;inset:0}.map-canvas svg{width:100%;height:100%;display:block}.map-zoom{position:absolute;z-index:3;left:14px;bottom:18px;display:grid;overflow:hidden;border:1px solid #c5d3cc;border-radius:10px;background:#fff}.map-zoom button{width:34px;height:34px;border:0;background:#fff;cursor:pointer;font-weight:700}.map-zoom button+button{border-top:1px solid var(--line)}
+    .detail{display:flex;flex-direction:column;padding:20px}.station-header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.status-badge{flex:0 0 auto;padding:5px 8px;color:#315a40;background:#e2f0e7;border:1px solid #b9d8c4;border-radius:999px;font-size:.7rem;font-weight:800}.status-badge.well-below{color:#593660;background:#f1e8f3;border-color:#cfb7d5}.status-badge.well-above{color:#7b421d;background:#f8eadf;border-color:#dfb997}.status-badge.unavailable,.status-badge.historical{color:#5e6462;background:#eef0ef;border-color:#d3d8d5}.station-name{margin:4px 0 2px;font-family:Georgia,serif;font-size:1.28rem;line-height:1.2}.station-id{color:var(--muted);font-size:.78rem}
+    .flow-reading{margin:20px 0;padding:16px;border-radius:14px;background:linear-gradient(135deg,#e6f1ef,#f5f8f6);border:1px solid #cfe0da}.flow-reading .label{color:var(--muted);font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em}.flow-value{margin:3px 0;font-family:Georgia,serif;font-size:2.3rem;line-height:1}.flow-value span{font-family:Inter,sans-serif;font-size:.82rem;font-weight:800}.flow-meta{margin:8px 0 0;color:#536a65;font-size:.74rem}.facts{display:grid;grid-template-columns:1fr 1fr;gap:12px}.fact{padding-bottom:10px;border-bottom:1px solid var(--line)}.fact dt{color:var(--muted);font-size:.7rem}.fact dd{margin:3px 0 0;font-size:.85rem;font-weight:750}.quality-note{display:flex;gap:9px;margin-top:17px;padding:10px;color:#685832;background:#fbf7e9;border-radius:10px;font-size:.74rem}.quality-icon{flex:0 0 auto;width:18px;height:18px;border-radius:50%;color:#fff;background:#a47c39;text-align:center;font-weight:800}.usgs-link{display:inline-flex;align-items:center;gap:6px;margin-top:auto;padding-top:18px;color:var(--river-dark);text-decoration:none;font-size:.8rem;font-weight:800}.usgs-link:hover{text-decoration:underline}
+    .analysis-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,.75fr);gap:16px;margin-top:16px}.hydrograph{padding:20px}.card-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.card-header p{margin:4px 0 0;color:var(--muted);font-size:.78rem}.mini-select{width:auto;min-width:125px;padding-top:7px;padding-bottom:7px}.chart-controls{display:flex;flex-wrap:wrap;align-items:end;justify-content:flex-end;gap:8px}.custom-range{display:flex;flex-wrap:wrap;align-items:end;gap:8px;width:100%;margin-top:12px;padding:11px;border:1px solid var(--line);border-radius:12px;background:#f7faf8}.custom-range[hidden]{display:none}.date-field{display:grid;gap:4px;min-width:150px;flex:1}.date-field span{color:var(--muted);font-size:.68rem;font-weight:750}.date-field input{width:100%;padding:8px 9px;border:1px solid #cbd9d3;border-radius:9px;background:#fff;color:var(--ink);font-size:.78rem}.range-message{min-height:1.1em;margin:7px 0 0;color:#a0443d;font-size:.72rem}.chart-wrap{position:relative;height:275px;margin-top:10px}.chart-wrap svg{width:100%;height:100%;display:block;overflow:visible;touch-action:none}.chart-note{display:flex;justify-content:space-between;gap:12px;margin-top:5px;color:var(--muted);font-size:.7rem}.chart-state{position:absolute;z-index:2;inset:0;display:grid;place-content:center;gap:7px;padding:24px;background:rgba(255,255,255,.88);text-align:center;color:var(--muted);font-size:.8rem}.chart-state[hidden]{display:none}.chart-state strong{color:var(--ink);font-family:Georgia,serif;font-size:1rem}.chart-state button{justify-self:center}.chart-tooltip{position:absolute;z-index:3;min-width:108px;padding:7px 9px;pointer-events:none;transform:translate(-50%,-110%);border-radius:8px;background:#173633;color:#fff;box-shadow:0 6px 16px rgba(23,54,51,.18);font-size:.68rem;line-height:1.35}.chart-tooltip[hidden]{display:none}.chart-tooltip strong{display:block;font-size:.76rem}.flow-reading.loading{opacity:.68}.flow-value.no-reading{font-size:1.45rem;line-height:1.2}.quality-note.error{color:#7b3e2d;background:#fff1ec}.quality-note.approved{color:#315a40;background:#e7f2ea}.quality-icon.error{background:#a94f45}.quality-icon.approved{background:#3e7c5a}
+    .side-stack{display:grid;gap:16px}.runoff,.compare{padding:18px}.tool-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.runoff-year{width:auto;min-width:82px;padding:6px 28px 6px 8px;font-size:.75rem}.runoff-date{display:flex;justify-content:space-between;align-items:baseline;margin:16px 0 8px}.runoff-date strong{font-family:Georgia,serif;font-size:1.25rem}.runoff-date span{color:var(--muted);font-size:.72rem}input[type=range]{width:100%;accent-color:var(--river)}.range-labels{display:flex;justify-content:space-between;color:var(--muted);font-size:.66rem}.play-row{display:flex;gap:8px;margin-top:12px}.play-row button{flex:1}.tool-message{min-height:1.1em;margin:9px 0 0;color:var(--muted);font-size:.69rem}.tool-message.error{color:#a0443d}.primary-button,.secondary-button{padding:9px 12px;border-radius:9px;cursor:pointer;font-size:.76rem;font-weight:800}.primary-button{color:#fff;background:var(--river-dark);border:1px solid var(--river-dark)}.secondary-button{color:var(--river-dark);background:#fff;border:1px solid #bfd1ca}.primary-button:disabled,.secondary-button:disabled{cursor:not-allowed;opacity:.48}.compare-selects{display:grid;gap:9px;margin-top:14px}.compare-field{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:end;gap:8px}.compare-field label{display:grid;gap:4px;min-width:0}.compare-field label span{color:var(--muted);font-size:.67rem;font-weight:750}.compare-field select{min-width:0;padding-top:7px;padding-bottom:7px;font-size:.73rem}.slot-number{display:grid;width:22px;height:22px;place-items:center;margin-bottom:7px;border-radius:50%;color:#fff;background:var(--river);font-size:.68rem;font-weight:800}.compare-action{width:100%;margin-top:10px}.compare-chart-wrap{position:relative;height:205px;margin-top:12px;border-top:1px solid var(--line)}.compare-chart-wrap svg{width:100%;height:100%;display:block;overflow:visible}.compare-state{position:absolute;inset:0;display:grid;place-content:center;gap:5px;padding:18px;background:rgba(255,255,255,.9);color:var(--muted);text-align:center;font-size:.72rem}.compare-state[hidden]{display:none}.compare-state strong{color:var(--ink);font-family:Georgia,serif;font-size:.9rem}.compare-legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:7px;color:var(--muted);font-size:.66rem}.line-key{display:inline-flex;align-items:center;gap:5px}.line-key:before{content:"";width:18px;height:3px;border-radius:3px;background:var(--river)}.line-key.downstream:before{background:var(--above)}.peak-summary{margin:9px 0 0;padding:9px;border-radius:9px;background:#f2f6f3;color:#4e6561;font-size:.69rem}.peak-summary strong{display:block;color:var(--ink);font-size:.76rem}.page-note{margin:18px 2px 0;color:var(--muted);font-size:.72rem;text-align:center}
+    @media(max-width:1080px){.workspace{grid-template-columns:210px minmax(390px,1fr)}.detail{grid-column:1/-1;display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:18px;align-items:start}.flow-reading{margin:0}.usgs-link{margin:0;padding:0}.analysis-grid{grid-template-columns:1fr}.side-stack{grid-template-columns:1fr 1fr}}
+    @media(max-width:720px){.topbar{align-items:flex-start}.refresh{display:none}.prototype-note{align-items:flex-start;flex-direction:column;gap:3px}.workspace{grid-template-columns:1fr}.controls{order:1}.map-card{min-height:490px;order:2}.detail{order:3;grid-column:auto;display:flex}.side-stack{grid-template-columns:1fr}.card-header{flex-direction:column}.chart-controls,.mini-select{width:100%}.custom-range{align-items:stretch}.date-field{min-width:120px}.chart-note{flex-direction:column;gap:2px}}
+    #map{position:absolute;inset:0;z-index:1;background:#dfe8e2}.leaflet-container{font-family:inherit}.leaflet-control-attribution{font-size:10px}.leaflet-popup-content{margin:12px 14px;line-height:1.35}.popup-name{margin:0 0 4px;font-weight:800;color:var(--ink)}.popup-meta{color:var(--muted);font-size:.72rem}.map-status{position:absolute;z-index:5;left:50%;top:50%;width:min(330px,calc(100% - 32px));padding:15px;transform:translate(-50%,-50%);border:1px solid #cad8d1;border-radius:12px;background:rgba(255,255,255,.96);box-shadow:0 10px 28px rgba(25,55,50,.16);text-align:center;font-size:.8rem}.map-status[hidden]{display:none}.map-status strong{display:block;margin-bottom:4px}.map-status button{margin-top:10px}.loading-ring{width:22px;height:22px;margin:0 auto 9px;border:3px solid #d2e1dc;border-top-color:var(--river);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.helper-text{display:block;margin-top:6px;color:var(--muted);font-size:.68rem}.segmented button:disabled{cursor:not-allowed;opacity:.45}.map-pill.error{color:#7b3e2d;background:#fff1ec;border-color:#e3b7a9}
+    @media(max-width:420px){main{padding-left:10px;padding-right:10px}.brand-copy p{display:none}.map-card{min-height:430px}.facts{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M7 42c9-4 12-13 20-14 9-1 12 7 21 5 4-1 7-3 10-6v20H7Z" fill="#85b8b1"/><path d="M6 48c10-3 13-10 22-10 8 0 12 6 21 4 3-1 6-2 9-4" fill="none" stroke="#246d68" stroke-width="5" stroke-linecap="round"/><path d="M13 27 23 13l8 11 7-9 13 17" fill="#b9b08d" stroke="#6e785d" stroke-width="2"/><circle cx="47" cy="13" r="5" fill="#d4a85e"/></svg></div>
+      <div class="brand-copy"><h1>Bear River Expedition</h1><p>Explore the basin · Follow the flow</p></div>
+    </div>
+    <div class="refresh"><span class="refresh-dot"></span> <span id="refresh-text">Loading USGS data…</span></div>
+  </header>
+
+  <main>
+    <div class="prototype-note" role="status"><span><strong>Live USGS data</strong> — explore individual gages, replay spring runoff, or compare an upstream/downstream pair.</span><span>Marker colors compare daily mean flow with the historical median for that date.</span></div>
+
+    <section class="workspace" aria-label="Gage exploration workspace">
+      <aside class="card controls">
+        <p class="eyebrow">Explore</p><h2 class="section-title">Find a gage</h2><p class="section-intro">Choose which stream sites appear on the basin map.</p>
+        <div class="field"><span class="field-label">Gage status</span><div class="segmented" aria-label="Gage status filter"><button id="recent-filter" class="active" type="button" aria-pressed="true">Recent</button><button id="all-filter" type="button" aria-pressed="false">All sites</button></div><span class="helper-text">Recent means discharge reported within the past six months.</span></div>
+        <label class="field field-label" for="gage-select">Selected gage</label><select id="gage-select" disabled><option>Loading gages…</option></select>
+        <label class="field field-label" for="year-select">Calendar year</label><select id="year-select" disabled><option>Loading years…</option></select><span id="year-helper" class="helper-text">Choose a completed year to calculate mean flow.</span>
+        <div class="divider"></div><p class="field-label">Flow vs daily median</p>
+        <div class="legend" aria-label="Map marker legend">
+          <div class="legend-row"><span class="legend-name"><span class="legend-dot below"></span>Well below</span><span>&lt;75%</span></div>
+          <div class="legend-row"><span class="legend-name"><span class="legend-dot normal"></span>Normal</span><span>75–125%</span></div>
+          <div class="legend-row"><span class="legend-name"><span class="legend-dot above"></span>Well above</span><span>&gt;125%</span></div>
+          <div class="legend-row"><span class="legend-name"><span class="legend-dot unknown"></span>Unavailable</span><span>No comparison</span></div>
+        </div>
+      </aside>
+
+      <section class="card map-card" aria-label="Interactive Bear River basin map">
+        <div class="map-toolbar"><div id="map-count" class="map-pill"><span class="count">—</span> loading gages</div><div class="map-pill">HUC 1601</div></div>
+        <div id="map" role="application" aria-label="Leaflet map of USGS stream gages in the Bear River basin"></div>
+        <div id="map-status" class="map-status" role="status"><div class="loading-ring" aria-hidden="true"></div><strong>Loading the Bear River basin</strong><span>Requesting the boundary and stream sites from USGS.</span></div>
+      </section>
+
+      <aside class="card detail" aria-label="Selected gage details">
+        <div class="station-header"><div><p class="eyebrow">Selected gage</p><h2 id="station-name" class="station-name">Loading gages…</h2><div id="station-id" class="station-id">USGS</div></div><span id="site-status" class="status-badge">Loading</span></div>
+        <div id="flow-reading" class="flow-reading loading"><div class="label">Most recent valid flow</div><div id="flow-value" class="flow-value">— <span>CFS</span></div><p id="flow-meta" class="flow-meta">Loading the latest discharge…</p></div>
+        <dl class="facts"><div class="fact"><dt>Drainage area</dt><dd id="drainage-area">—</dd></div><div class="fact"><dt>Reading status</dt><dd id="reading-status">—</dd></div><div class="fact"><dt>Annual mean</dt><dd id="annual-mean">Loading…</dd></div><div class="fact"><dt>Valid coverage</dt><dd id="annual-coverage">—</dd></div></dl>
+        <div id="quality-note" class="quality-note"><span id="quality-icon" class="quality-icon">i</span><span id="quality-text">Loading USGS data quality information.</span></div>
+        <a id="usgs-link" class="usgs-link" href="https://waterdata.usgs.gov/" target="_blank" rel="noopener">View on USGS Water Data <span aria-hidden="true">↗</span></a>
+      </aside>
+    </section>
+
+    <section class="analysis-grid" aria-label="Flow analysis tools">
+      <article class="card hydrograph">
+        <div class="card-header"><div><p class="eyebrow">Daily mean flow</p><h2 id="hydrograph-title" class="section-title">Past-year hydrograph</h2><p id="hydrograph-subtitle">Loading daily mean discharge…</p></div><div class="chart-controls"><select id="range-select" class="mini-select" aria-label="Hydrograph date range"><option value="year">Past year</option><option value="custom">Custom range</option></select></div></div>
+        <div id="custom-range" class="custom-range" hidden><label class="date-field"><span>Start date</span><input id="start-date" type="date"></label><label class="date-field"><span>End date</span><input id="end-date" type="date"></label><button id="apply-range" class="primary-button" type="button">Apply range</button></div>
+        <p id="range-message" class="range-message" role="alert"></p>
+        <div id="chart-wrap" class="chart-wrap"><svg id="flow-chart" viewBox="0 0 820 275" preserveAspectRatio="none" tabindex="0" role="img" aria-label="Daily mean discharge hydrograph; use left and right arrow keys to inspect dates" aria-describedby="chart-inspection"></svg><div id="chart-state" class="chart-state" role="status"><div class="loading-ring" aria-hidden="true"></div><strong>Loading daily flow</strong><span>Requesting daily mean discharge from USGS.</span></div><div id="chart-tooltip" class="chart-tooltip" hidden></div></div>
+        <div class="chart-note"><span>Hover, tap, or use arrow keys to inspect values.</span><span>Red marks are shown where daily data is unavailable.</span></div><p id="chart-inspection" class="helper-text" aria-live="polite">Focus the chart and use the left or right arrow key to inspect daily values.</p>
+      </article>
+
+      <div class="side-stack">
+        <article class="card runoff"><div class="tool-heading"><div><p class="eyebrow">Season replay</p><h2 class="section-title">Spring runoff</h2></div><select id="runoff-year" class="runoff-year" aria-label="Runoff season year"></select></div><div class="runoff-date"><strong id="runoff-date">April 1</strong><span id="runoff-day">Day 1 of 91</span></div><input id="runoff-slider" type="range" min="0" max="90" value="0" aria-label="Spring runoff date"><div class="range-labels"><span>Apr 1</span><span>Jun 30</span></div><p id="runoff-message" class="tool-message" role="status">Move the slider or play the season to recolor recent gages.</p><div class="play-row"><button id="runoff-play" class="primary-button" type="button">▶ Play season</button><button id="runoff-reset" class="secondary-button" type="button">Current map</button></div></article>
+        <article class="card compare"><p class="eyebrow">Follow the flood wave</p><h2 class="section-title">Compare two gages</h2><div class="compare-selects"><div class="compare-field"><span class="slot-number">1</span><label><span>Upstream gage</span><select id="compare-upstream" disabled><option>Loading gages…</option></select></label></div><div class="compare-field"><span class="slot-number">2</span><label><span>Downstream gage</span><select id="compare-downstream" disabled><option>Select upstream first</option></select></label></div></div><button id="compare-button" class="primary-button compare-action" type="button" disabled>Compare hydrographs</button><p id="compare-message" class="tool-message">Pairs are matched by river name and ordered by drainage area.</p><div class="compare-chart-wrap"><svg id="compare-chart" viewBox="0 0 430 205" preserveAspectRatio="none" role="img" aria-label="Aligned upstream and downstream daily-flow hydrographs"></svg><div id="compare-state" class="compare-state"><strong>Select a same-river pair</strong><span>The comparison uses the main hydrograph's date range.</span></div></div><div class="compare-legend"><span class="line-key">Upstream</span><span class="line-key downstream">Downstream</span></div><p id="peak-summary" class="peak-summary"><strong>Peak timing</strong>Select two gages to calculate travel time.</p></article>
+      </div>
+    </section>
+    <p class="page-note">For exploration of current and historical gage data. This app does not provide forecasts or operational alerts.</p>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+  <script>
+    const DATA_URLS = {
+      boundary: "https://hydro.nationalmap.gov/arcgis/rest/services/wbd/MapServer/2/query?where=huc4%3D%271601%27&outFields=huc4%2Cname&returnGeometry=true&f=geojson&outSR=4326",
+      sites: "https://api.waterdata.usgs.gov/ogcapi/v0/collections/monitoring-locations/items?f=json&limit=10000&hydrologic_unit_code=1601&site_type_code=ST",
+      recent: "https://api.waterdata.usgs.gov/ogcapi/v0/collections/time-series-metadata/items?f=json&limit=10000&hydrologic_unit_code=1601&parameter_code=00060&end=P6M"
+    };
+
+    const map = L.map("map", { zoomControl: true }).setView([42.15, -112.35], 6);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors"
+    }).addTo(map);
+
+    const markerLayer = L.layerGroup().addTo(map);
+    const recentButton = document.getElementById("recent-filter");
+    const allButton = document.getElementById("all-filter");
+    const gageSelect = document.getElementById("gage-select");
+    const yearSelect = document.getElementById("year-select");
+    const mapStatus = document.getElementById("map-status");
+    const mapCount = document.getElementById("map-count");
+    const runoffYearSelect = document.getElementById("runoff-year");
+    const runoffSlider = document.getElementById("runoff-slider");
+    const runoffPlayButton = document.getElementById("runoff-play");
+    const runoffMessage = document.getElementById("runoff-message");
+    const compareUpstream = document.getElementById("compare-upstream");
+    const compareDownstream = document.getElementById("compare-downstream");
+    const compareButton = document.getElementById("compare-button");
+    const retryAvailability = document.createElement("button");
+    retryAvailability.id = "retry-availability";
+    retryAvailability.type = "button";
+    retryAvailability.className = "secondary-button";
+    retryAvailability.textContent = "Retry availability";
+    retryAvailability.hidden = true;
+    document.getElementById("compare-message").after(retryAvailability);
+    let boundaryLayer;
+    let allSites = [];
+    let recentIds = new Set();
+    let markerById = new Map();
+    let selectedId = null;
+    let filterMode = "recent";
+    let selectedDataController;
+    let chartModel;
+    let chartInspectionIndex = 0;
+    let activeRange = getPastYearRange();
+    let markerStatusRun = 0;
+    let annualFailedSiteId = null;
+    let runoffActive = false;
+    let runoffStatusById = new Map();
+    let runoffTimer;
+    let runoffRequestRun = 0;
+    let comparisonController;
+    let downstreamRequestRun = 0;
+    const markerStatusById = new Map();
+    const annualStatsCache = new Map();
+    const runoffCache = new Map();
+    const comparisonDailyCache = new Map();
+    const basinComparisonCache = new Map();
+    const MIN_NORMAL_SAMPLES = 5;
+    const STATUS_META = {
+      below: { label: "Well below", color: "#6f4e78", badge: "well-below" },
+      normal: { label: "Normal", color: "#3e7c5a", badge: "" },
+      above: { label: "Well above", color: "#b86d37", badge: "well-above" },
+      unavailable: { label: "Unavailable", color: "#767b79", badge: "unavailable" }
+    };
+    const STREAM_NAMES = [
+      "LITTLE BEAR RIVER", "BLACKSMITH FORK", "SMITHS FORK", "BEAR RIVER", "CUB RIVER",
+      "LOGAN RIVER", "THOMAS FORK", "SULPHUR CREEK", "MILL CREEK", "MINK CREEK",
+      "COTTONWOOD CREEK", "GEORGETOWN CREEK", "PRESTON-WHITNEY CANAL"
+    ].sort((a, b) => b.length - a.length);
+    const SVG_NS = "http://www.w3.org/2000/svg";
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"]/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[character]);
+    }
+
+    async function fetchJson(url, options = {}) {
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      if (options.signal?.aborted) controller.abort();
+      else options.signal?.addEventListener("abort", abort, { once: true });
+      const timeout = setTimeout(abort, 30000);
+      try {
+        const response = await fetch(url, { ...options, signal: controller.signal, headers: { Accept: "application/geo+json, application/json", ...(options.headers || {}) } });
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return await response.json();
+      } finally {
+        clearTimeout(timeout);
+        options.signal?.removeEventListener("abort", abort);
+      }
+    }
+
+    async function fetchFeatureCollection(url, options = {}) {
+      const features = [];
+      let nextUrl = url;
+      const visited = new Set();
+      while (nextUrl) {
+        if (visited.has(String(nextUrl))) throw new Error("Repeated USGS result page");
+        visited.add(String(nextUrl));
+        const page = await fetchJson(nextUrl, options);
+        features.push(...(page.features || []));
+        nextUrl = (page.links || []).find(link => link.rel === "next")?.href || "";
+      }
+      return { features };
+    }
+
+    async function fetchStatisticsFeatures(url, options = {}) {
+      const features = [];
+      let nextToken = "";
+      const visited = new Set();
+      do {
+        if (nextToken && visited.has(nextToken)) throw new Error("Repeated statistics page");
+        if (nextToken) visited.add(nextToken);
+        const pageUrl = new URL(url);
+        if (nextToken) pageUrl.searchParams.set("next_token", nextToken);
+        const page = await fetchJson(pageUrl, options);
+        features.push(...(page.features || []));
+        nextToken = page.next || "";
+      } while (nextToken);
+      return features;
+    }
+
+    function chunk(items, size) {
+      const groups = [];
+      for (let index = 0; index < items.length; index += size) groups.push(items.slice(index, index + size));
+      return groups;
+    }
+
+    function buildStatisticsUrl(endpoint, siteIds, options = {}) {
+      const url = new URL(`https://api.waterdata.usgs.gov/statistics/v0/${endpoint}`);
+      for (const siteId of siteIds) url.searchParams.append("monitoring_location_id", siteId);
+      url.searchParams.set("parameter_code", "00060");
+      url.searchParams.set("computation_type", options.computation || "median");
+      if (endpoint === "observationNormals") {
+        url.searchParams.set("normal_type", "DOY");
+      } else {
+        url.searchParams.set("interval_type", "CY");
+      }
+      if (options.start) url.searchParams.set("start_date", options.start);
+      if (options.end) url.searchParams.set("end_date", options.end);
+      url.searchParams.set("page_size", "10");
+      return url.toString();
+    }
+
+    function buildLatestDailyUrl() {
+      const url = new URL("https://api.waterdata.usgs.gov/ogcapi/v0/collections/latest-daily/items");
+      url.searchParams.set("f", "json");
+      url.searchParams.set("limit", "1000");
+      url.searchParams.set("hydrologic_unit_code", "1601");
+      url.searchParams.set("parameter_code", "00060");
+      url.searchParams.set("statistic_id", "00003");
+      return url.toString();
+    }
+
+    function buildBasinDailyUrl(range) {
+      const url = new URL("https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items");
+      url.searchParams.set("f", "json");
+      url.searchParams.set("limit", "10000");
+      url.searchParams.set("hydrologic_unit_code", "1601");
+      url.searchParams.set("parameter_code", "00060");
+      url.searchParams.set("statistic_id", "00003");
+      url.searchParams.set("datetime", `${dateKey(range.start)}/${dateKey(range.end)}`);
+      return url.toString();
+    }
+
+    function utcDate(year, month, day) {
+      return new Date(Date.UTC(year, month, day));
+    }
+
+    function dateKey(date) {
+      return date.toISOString().slice(0, 10);
+    }
+
+    function getPastYearRange() {
+      const now = new Date();
+      const end = utcDate(now.getFullYear(), now.getMonth(), now.getDate());
+      const start = utcDate(now.getFullYear() - 1, now.getMonth(), now.getDate());
+      return { start, end, type: "year" };
+    }
+
+    function formatDisplayDate(date) {
+      return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(date);
+    }
+
+    function formatObservationTime(value) {
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "Observation time unavailable";
+      return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(date);
+    }
+
+    function formatFlow(value) {
+      return Number(value).toLocaleString(undefined, { maximumSignificantDigits: 4 });
+    }
+
+    function showLoading() {
+      mapStatus.hidden = false;
+      mapStatus.innerHTML = '<div class="loading-ring" aria-hidden="true"></div><strong>Loading the Bear River basin</strong><span>Requesting the boundary and stream sites from USGS.</span>';
+    }
+
+    function showProblem(title, message, canDismiss = false) {
+      mapStatus.hidden = false;
+      mapStatus.innerHTML = `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(message)}</span>`;
+      const retry = document.createElement("button");
+      retry.className = "primary-button";
+      retry.type = "button";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", loadMapData);
+      mapStatus.appendChild(retry);
+      if (canDismiss) {
+        const dismiss = document.createElement("button");
+        dismiss.className = "secondary-button";
+        dismiss.type = "button";
+        dismiss.textContent = "Continue with available data";
+        dismiss.addEventListener("click", () => { mapStatus.hidden = true; });
+        mapStatus.appendChild(dismiss);
+      }
+    }
+
+    function setFilter(mode) {
+      filterMode = mode;
+      const recentActive = mode === "recent";
+      recentButton.classList.toggle("active", recentActive);
+      allButton.classList.toggle("active", !recentActive);
+      recentButton.setAttribute("aria-pressed", String(recentActive));
+      allButton.setAttribute("aria-pressed", String(!recentActive));
+      renderSites();
+    }
+
+    function siteFromFeature(feature) {
+      const properties = feature.properties || {};
+      const coordinates = feature.geometry?.coordinates || [];
+      return {
+        id: properties.id,
+        number: properties.monitoring_location_number,
+        name: properties.monitoring_location_name || `USGS ${properties.monitoring_location_number}`,
+        state: properties.state_name || "State unavailable",
+        drainageArea: properties.drainage_area,
+        lat: Number(coordinates[1]),
+        lng: Number(coordinates[0])
+      };
+    }
+
+    function buildObservationUrl(collection, siteId, range) {
+      const url = new URL(`https://api.waterdata.usgs.gov/ogcapi/v0/collections/${collection}/items`);
+      url.searchParams.set("f", "json");
+      url.searchParams.set("limit", collection === "daily" ? "10000" : "100");
+      url.searchParams.set("monitoring_location_id", siteId);
+      url.searchParams.set("parameter_code", "00060");
+      if (collection === "daily") {
+        url.searchParams.set("statistic_id", "00003");
+        url.searchParams.set("datetime", `${dateKey(range.start)}/${dateKey(range.end)}`);
+      }
+      return url.toString();
+    }
+
+    function buildRecentContinuousUrl(siteId) {
+      const url = new URL("https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items");
+      url.searchParams.set("f", "json");
+      url.searchParams.set("limit", "10000");
+      url.searchParams.set("monitoring_location_id", siteId);
+      url.searchParams.set("parameter_code", "00060");
+      url.searchParams.set("time", "P30D");
+      return url.toString();
+    }
+
+    function hasNumericValue(properties) {
+      const value = properties?.value;
+      return value !== null && value !== undefined && String(value).trim() !== "" && Number.isFinite(Number(value));
+    }
+
+    function daysInYear(year) {
+      return new Date(Date.UTC(year + 1, 0, 1)) - new Date(Date.UTC(year, 0, 1)) === 366 * 86400000 ? 366 : 365;
+    }
+
+    function setAnnualState(mean, coverage, helper) {
+      document.getElementById("annual-mean").textContent = mean;
+      document.getElementById("annual-coverage").textContent = coverage;
+      document.getElementById("year-helper").textContent = helper;
+    }
+
+    function parseAnnualStatistics(features) {
+      const currentYear = new Date().getFullYear();
+      const byYear = new Map();
+      for (const feature of features || []) {
+        for (const series of feature.properties?.data || []) {
+          if (series.parameter_code !== "00060" || series.parent_statistic_id !== "00003") continue;
+          for (const item of series.values || []) {
+            const year = Number(String(item.start_date || "").slice(0, 4));
+            const value = Number(item.value);
+            const sampleCount = Number(item.sample_count);
+            if (item.interval_type !== "calendar_year" || !Number.isInteger(year) || year >= currentYear || !Number.isFinite(sampleCount)) continue;
+            const existing = byYear.get(year);
+            if (!existing || sampleCount > existing.sampleCount) {
+              byYear.set(year, { value, sampleCount, approval: item.approval_status || "Status unavailable" });
+            }
+          }
+        }
+      }
+      return byYear;
+    }
+
+    async function getAnnualStatistics(siteId) {
+      if (annualStatsCache.has(siteId)) return annualStatsCache.get(siteId);
+      const request = fetchStatisticsFeatures(buildStatisticsUrl("observationIntervals", [siteId], { computation: "arithmetic_mean" }))
+        .then(parseAnnualStatistics)
+        .catch(error => { annualStatsCache.delete(siteId); throw error; });
+      annualStatsCache.set(siteId, request);
+      return request;
+    }
+
+    function renderAnnualStatistic(statistics, year) {
+      const item = statistics.get(year);
+      if (!item) {
+        setAnnualState("Data unavailable", "—", "No calendar-year statistic is available for this selection.");
+        return;
+      }
+      const expectedDays = daysInYear(year);
+      const coverage = `${item.sampleCount.toLocaleString()} of ${expectedDays} days`;
+      if (item.sampleCount < 300 || !Number.isFinite(item.value)) {
+        setAnnualState("Insufficient data", coverage, "At least 300 valid daily mean values are required.");
+        return;
+      }
+      const mean = Number(item.value).toLocaleString(undefined, { maximumSignificantDigits: 3 });
+      setAnnualState(`${mean} CFS`, coverage, `Mean of valid daily values · ${item.approval}.`);
+    }
+
+    async function loadAnnualStatistics(site) {
+      yearSelect.disabled = true;
+      yearSelect.replaceChildren(new Option("Loading years…", ""));
+      setAnnualState("Loading…", "—", "Requesting calendar-year statistics from USGS.");
+      try {
+        const statistics = await getAnnualStatistics(site.id);
+        if (selectedId !== site.id) return;
+        annualFailedSiteId = null;
+        const years = [...statistics.keys()].sort((a, b) => b - a);
+        yearSelect.replaceChildren();
+        if (!years.length) {
+          yearSelect.appendChild(new Option("No completed years", ""));
+          setAnnualState("Data unavailable", "—", "No completed calendar-year discharge statistics are available.");
+          return;
+        }
+        for (const year of years) yearSelect.appendChild(new Option(String(year), String(year)));
+        yearSelect.disabled = false;
+        renderAnnualStatistic(statistics, years[0]);
+      } catch {
+        if (selectedId !== site.id) return;
+        annualFailedSiteId = site.id;
+        yearSelect.replaceChildren(new Option("Years unavailable", ""));
+        setAnnualState("Data unavailable", "—", "The request failed. Click this gage on the map to retry.");
+      }
+    }
+
+    function chooseStatus(latest, median) {
+      if (!latest || !median || median.sampleCount < MIN_NORMAL_SAMPLES) return "unavailable";
+      if (median.value === 0) return latest.value > 0 ? "above" : "normal";
+      const ratio = latest.value / median.value;
+      return ratio < .75 ? "below" : ratio > 1.25 ? "above" : "normal";
+    }
+
+    function parseNormalStatistics(features) {
+      const normals = new Map();
+      for (const feature of features || []) {
+        const siteId = feature.properties?.monitoring_location_id;
+        if (!siteId) continue;
+        for (const series of feature.properties?.data || []) {
+          if (series.parameter_code !== "00060" || series.parent_statistic_id !== "00003") continue;
+          for (const item of series.values || []) {
+            if (item.computation !== "median" || item.time_of_year_type !== "day_of_year") continue;
+            const value = Number(item.value);
+            const sampleCount = Number(item.sample_count);
+            if (!Number.isFinite(value) || !Number.isFinite(sampleCount)) continue;
+            const existing = normals.get(siteId);
+            if (!existing || sampleCount > existing.sampleCount) normals.set(siteId, { value, sampleCount });
+          }
+        }
+      }
+      return normals;
+    }
+
+    function applySelectedStatus(site) {
+      const badge = document.getElementById("site-status");
+      badge.className = "status-badge";
+      badge.removeAttribute("title");
+      if (!recentIds.has(site.id)) {
+        badge.textContent = "Historical";
+        badge.classList.add("historical");
+        return;
+      }
+      const status = markerStatusById.get(site.id);
+      if (!status) {
+        badge.textContent = "Classifying…";
+        badge.classList.add("unavailable");
+        return;
+      }
+      const meta = STATUS_META[status.key];
+      badge.textContent = meta.label;
+      if (meta.badge) badge.classList.add(meta.badge);
+      if (status.key !== "unavailable") {
+        const percent = status.median === 0 ? "zero-median rule" : `${Math.round(status.latest / status.median * 100)}% of median`;
+        badge.title = `${formatFlow(status.latest)} CFS on ${status.date}; historical median ${formatFlow(status.median)} CFS (${status.sampleCount} years), ${percent}.`;
+      } else {
+        badge.title = status.reason;
+      }
+    }
+
+    function markerPopup(site) {
+      const isRecent = recentIds.has(site.id);
+      const status = runoffActive ? runoffStatusById.get(site.id) : markerStatusById.get(site.id);
+      let comparison = isRecent ? "Classification loading…" : "Historical site";
+      if (status?.key === "unavailable") comparison = "Daily comparison unavailable";
+      if (status && status.key !== "unavailable") {
+        const date = runoffActive && status.date ? `${status.date} · ` : "";
+        comparison = `${date}${STATUS_META[status.key].label} · ${formatFlow(status.latest)} vs ${formatFlow(status.median)} CFS median`;
+      }
+      return `<p class="popup-name">${escapeHtml(site.name)}</p><div class="popup-meta">USGS ${escapeHtml(site.number)} · ${escapeHtml(comparison)}</div>`;
+    }
+
+    function refreshMarkerVisuals() {
+      for (const site of allSites) {
+        const marker = markerById.get(site.id);
+        if (!marker) continue;
+        const isRecent = recentIds.has(site.id);
+        const status = runoffActive ? runoffStatusById.get(site.id) : markerStatusById.get(site.id);
+        const meta = STATUS_META[status?.key || "unavailable"];
+        marker.setStyle({ fillColor: isRecent ? meta.color : STATUS_META.unavailable.color });
+        marker.setPopupContent(markerPopup(site));
+      }
+    }
+
+    async function loadMarkerStatuses() {
+      const run = ++markerStatusRun;
+      markerStatusById.clear();
+      const siteIds = [...recentIds];
+      try {
+        const dailyPage = await fetchFeatureCollection(buildLatestDailyUrl());
+        if (run !== markerStatusRun) return;
+        const latestById = new Map();
+        for (const feature of dailyPage.features) {
+          const properties = feature.properties || {};
+          const siteId = properties.monitoring_location_id;
+          if (!siteId || !recentIds.has(siteId) || !hasNumericValue(properties)) continue;
+          const date = String(properties.time || "").slice(0, 10);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+          const existing = latestById.get(siteId);
+          if (!existing || date > existing.date) latestById.set(siteId, { value: Number(properties.value), date });
+        }
+
+        const sitesByDay = new Map();
+        for (const [siteId, latest] of latestById) {
+          const day = latest.date.slice(5);
+          if (!sitesByDay.has(day)) sitesByDay.set(day, []);
+          sitesByDay.get(day).push(siteId);
+        }
+
+        const normalsById = new Map();
+        const requests = [];
+        for (const [day, ids] of sitesByDay) {
+          for (const group of chunk(ids, 10)) {
+            requests.push(fetchStatisticsFeatures(buildStatisticsUrl("observationNormals", group, { start: day, end: day })));
+          }
+        }
+        for (const features of await Promise.all(requests)) {
+          for (const [siteId, normal] of parseNormalStatistics(features)) normalsById.set(siteId, normal);
+        }
+        if (run !== markerStatusRun) return;
+        for (const siteId of siteIds) {
+          const latest = latestById.get(siteId);
+          const normal = normalsById.get(siteId);
+          const key = chooseStatus(latest, normal);
+          markerStatusById.set(siteId, key === "unavailable"
+            ? { key, reason: latest ? `Fewer than ${MIN_NORMAL_SAMPLES} historical values are available for this calendar date.` : "No latest daily mean discharge is available." }
+            : { key, latest: latest.value, median: normal.value, sampleCount: normal.sampleCount, date: latest.date });
+        }
+      } catch {
+        if (run !== markerStatusRun) return;
+        for (const siteId of siteIds) markerStatusById.set(siteId, { key: "unavailable", reason: "The USGS daily comparison request failed." });
+      }
+      renderSites();
+      const selected = allSites.find(site => site.id === selectedId);
+      if (selected) applySelectedStatus(selected);
+    }
+
+    function runoffRange(year) {
+      return { start: utcDate(year, 3, 1), end: utcDate(year, 5, 30), type: "runoff" };
+    }
+
+    function initializeRunoffYears() {
+      const latestYear = new Date().getFullYear() - 1;
+      runoffYearSelect.replaceChildren();
+      for (let year = latestYear; year >= latestYear - 9; year--) runoffYearSelect.appendChild(new Option(String(year), String(year)));
+      setRunoffDate(0, latestYear);
+    }
+
+    function parseRunoffDaily(features, range) {
+      const byDate = new Map();
+      for (const feature of features || []) {
+        const properties = feature.properties || {};
+        const siteId = properties.monitoring_location_id;
+        const date = String(properties.time || "").slice(0, 10);
+        if (!recentIds.has(siteId) || !hasNumericValue(properties) || date < dateKey(range.start) || date > dateKey(range.end)) continue;
+        if (!byDate.has(date)) byDate.set(date, new Map());
+        const existing = byDate.get(date).get(siteId);
+        if (!existing || String(properties.last_modified || "") > String(existing.lastModified || "")) {
+          byDate.get(date).set(siteId, { value: Number(properties.value), lastModified: properties.last_modified });
+        }
+      }
+      return byDate;
+    }
+
+    function parseRunoffNormals(features) {
+      const normals = new Map();
+      for (const feature of features || []) {
+        const siteId = feature.properties?.monitoring_location_id;
+        if (!siteId) continue;
+        for (const series of feature.properties?.data || []) {
+          if (series.parameter_code !== "00060" || series.parent_statistic_id !== "00003") continue;
+          for (const item of series.values || []) {
+            const day = item.time_of_year;
+            const value = Number(item.value);
+            const sampleCount = Number(item.sample_count);
+            if (item.computation !== "median" || item.time_of_year_type !== "day_of_year" || !/^\d{2}-\d{2}$/.test(day || "") || !Number.isFinite(value) || !Number.isFinite(sampleCount)) continue;
+            const key = `${siteId}|${day}`;
+            const existing = normals.get(key);
+            if (!existing || sampleCount > existing.sampleCount) normals.set(key, { value, sampleCount });
+          }
+        }
+      }
+      return normals;
+    }
+
+    async function getRunoffSeason(year) {
+      if (runoffCache.has(year)) return runoffCache.get(year);
+      const range = runoffRange(year);
+      const request = (async () => {
+        const normalRequests = chunk([...recentIds], 10).map(ids => fetchStatisticsFeatures(buildStatisticsUrl("observationNormals", ids, { start: "04-01", end: "06-30" })));
+        const [dailyPage, normalPages] = await Promise.all([
+          fetchFeatureCollection(buildBasinDailyUrl(range)),
+          Promise.all(normalRequests)
+        ]);
+        return { range, daily: parseRunoffDaily(dailyPage.features, range), normals: parseRunoffNormals(normalPages.flat()) };
+      })().catch(error => { runoffCache.delete(year); throw error; });
+      runoffCache.set(year, request);
+      return request;
+    }
+
+    function setRunoffDate(index, year) {
+      const date = new Date(runoffRange(year).start.getTime() + index * 86400000);
+      document.getElementById("runoff-date").textContent = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", timeZone: "UTC" }).format(date);
+      document.getElementById("runoff-day").textContent = `Day ${index + 1} of 91`;
+      runoffSlider.setAttribute("aria-valuetext", formatDisplayDate(date));
+      return date;
+    }
+
+    function stopRunoffPlayback() {
+      if (runoffTimer) clearInterval(runoffTimer);
+      runoffTimer = undefined;
+      runoffPlayButton.textContent = "▶ Play season";
+    }
+
+    async function showRunoffDay(index) {
+      const requestRun = ++runoffRequestRun;
+      const year = Number(runoffYearSelect.value);
+      const date = setRunoffDate(index, year);
+      runoffMessage.classList.remove("error");
+      runoffMessage.textContent = `Loading ${formatDisplayDate(date)}…`;
+      try {
+        const season = await getRunoffSeason(year);
+        if (requestRun !== runoffRequestRun || Number(runoffYearSelect.value) !== year) return;
+        const dateValue = season.daily.get(dateKey(date)) || new Map();
+        const statuses = new Map();
+        let available = 0;
+        for (const siteId of recentIds) {
+          const daily = dateValue.get(siteId);
+          const normal = season.normals.get(`${siteId}|${dateKey(date).slice(5)}`);
+          const key = chooseStatus(daily, normal);
+          if (key === "unavailable") {
+            statuses.set(siteId, { key, date: dateKey(date), reason: daily ? "Historical median unavailable for this date." : "Daily mean flow unavailable for this date." });
+          } else {
+            available++;
+            statuses.set(siteId, { key, latest: daily.value, median: normal.value, sampleCount: normal.sampleCount, date: dateKey(date) });
+          }
+        }
+        runoffStatusById = statuses;
+        runoffActive = true;
+        refreshMarkerVisuals();
+        runoffMessage.textContent = `${available} of ${recentIds.size} recent gages have a daily comparison for this date.`;
+      } catch {
+        if (requestRun !== runoffRequestRun) return;
+        runoffActive = false;
+        runoffStatusById = new Map();
+        refreshMarkerVisuals();
+        runoffMessage.classList.add("error");
+        runoffMessage.textContent = "Runoff data is unavailable. Move the slider or press Play to retry.";
+      }
+    }
+
+    async function startRunoffPlayback() {
+      if (runoffTimer) {
+        stopRunoffPlayback();
+        return;
+      }
+      runoffPlayButton.disabled = true;
+      const startingRun = runoffRequestRun + 1;
+      await showRunoffDay(Number(runoffSlider.value));
+      runoffPlayButton.disabled = false;
+      if (!runoffActive || runoffRequestRun !== startingRun) return;
+      runoffPlayButton.textContent = "❚❚ Pause";
+      runoffTimer = setInterval(() => {
+        const next = Number(runoffSlider.value) + 1;
+        if (next > Number(runoffSlider.max)) {
+          stopRunoffPlayback();
+          return;
+        }
+        runoffSlider.value = String(next);
+        showRunoffDay(next);
+      }, 550);
+    }
+
+    function restoreCurrentMap() {
+      stopRunoffPlayback();
+      runoffRequestRun++;
+      runoffActive = false;
+      runoffStatusById = new Map();
+      runoffSlider.value = "0";
+      setRunoffDate(0, Number(runoffYearSelect.value));
+      runoffMessage.classList.remove("error");
+      runoffMessage.textContent = "Current marker classifications restored.";
+      refreshMarkerVisuals();
+    }
+
+    function streamKey(site) {
+      const name = String(site?.name || "").toUpperCase();
+      return STREAM_NAMES.find(stream => name.includes(stream)) || "";
+    }
+
+    function comparisonCandidates() {
+      const grouped = new Map();
+      for (const site of allSites) {
+        const stream = streamKey(site);
+        if (!stream || !Number.isFinite(site.drainageArea)) continue;
+        if (!grouped.has(stream)) grouped.set(stream, []);
+        grouped.get(stream).push(site);
+      }
+      const candidates = [];
+      for (const sites of grouped.values()) {
+        sites.sort((a, b) => a.drainageArea - b.drainageArea);
+        const largestArea = sites.at(-1)?.drainageArea;
+        candidates.push(...sites.filter(site => site.drainageArea < largestArea));
+      }
+      return candidates.sort((a, b) => streamKey(a).localeCompare(streamKey(b)) || a.drainageArea - b.drainageArea);
+    }
+
+    async function updateDownstreamOptions(preferredId = "") {
+      const run = ++downstreamRequestRun;
+      const upstream = allSites.find(site => site.id === compareUpstream.value);
+      const range = { ...activeRange };
+      compareDownstream.replaceChildren();
+      compareDownstream.disabled = true;
+      compareButton.disabled = true;
+      if (!upstream) {
+        compareDownstream.appendChild(new Option("Select upstream first", ""));
+        return;
+      }
+      const stream = streamKey(upstream);
+      const message = document.getElementById("compare-message");
+      message.classList.remove("error");
+      retryAvailability.hidden = true;
+      message.textContent = "Checking daily-flow availability for both gages…";
+      compareDownstream.appendChild(new Option("Checking daily-flow availability…", ""));
+      const candidates = allSites
+        .filter(site => site.id !== upstream.id && streamKey(site) === stream && Number.isFinite(site.drainageArea) && site.drainageArea > upstream.drainageArea)
+        .sort((a, b) => a.drainageArea - b.drainageArea);
+      try {
+      const bySite = await getBasinComparisonDaily(range);
+      if (run !== downstreamRequestRun) return;
+      const upstreamDates = normalizeDailyFeatures(bySite.get(upstream.id) || [], range);
+      const downstreamSites = candidates.filter(site => {
+        const values = normalizeDailyFeatures(bySite.get(site.id) || [], range);
+        return [...values.keys()].some(date => upstreamDates.has(date));
+      });
+      compareDownstream.replaceChildren();
+      for (const site of downstreamSites) compareDownstream.appendChild(new Option(`${site.number} — ${site.name}`, site.id));
+      const preferred = downstreamSites.find(site => site.id === preferredId);
+      if (preferred) compareDownstream.value = preferred.id;
+      compareDownstream.disabled = downstreamSites.length === 0;
+      compareButton.disabled = downstreamSites.length === 0;
+      if (!downstreamSites.length) compareDownstream.appendChild(new Option("No matching daily-flow dates", ""));
+      message.textContent = !upstreamDates.size ? "The upstream gage has no daily flow in this range. Choose another gage or date range." : downstreamSites.length ? "Options share at least one valid daily-flow date with the upstream gage. River order is estimated from drainage area; verify on the map." : "No downstream gage has a valid daily value on the same date in this range.";
+      } catch {
+        if (run !== downstreamRequestRun) return;
+        compareDownstream.replaceChildren(new Option("Availability unavailable", ""));
+        message.classList.add("error");
+        message.textContent = "USGS availability could not be checked. Use Retry availability below.";
+        document.getElementById("retry-availability").hidden = false;
+      }
+    }
+
+    async function getBasinComparisonDaily(range) {
+      const key = `${dateKey(range.start)}|${dateKey(range.end)}`;
+      if (!basinComparisonCache.has(key)) {
+        const request = fetchFeatureCollection(buildBasinDailyUrl(range)).then(result => {
+          const bySite = new Map();
+          for (const feature of result.features) {
+            const siteId = feature.properties?.monitoring_location_id;
+            if (!siteId) continue;
+            if (!bySite.has(siteId)) bySite.set(siteId, []);
+            bySite.get(siteId).push(feature);
+          }
+          for (const [siteId, features] of bySite) comparisonDailyCache.set(comparisonCacheKey(siteId, range), Promise.resolve(features));
+          return bySite;
+        }).catch(error => { basinComparisonCache.delete(key); throw error; });
+        basinComparisonCache.set(key, request);
+      }
+      return basinComparisonCache.get(key);
+    }
+
+    function initializeComparisonControls() {
+      const candidates = comparisonCandidates();
+      compareUpstream.replaceChildren();
+      for (const site of candidates) compareUpstream.appendChild(new Option(`${site.number} — ${site.name}`, site.id));
+      compareUpstream.disabled = candidates.length === 0;
+      if (!candidates.length) {
+        compareUpstream.appendChild(new Option("No same-river pairs found", ""));
+        updateDownstreamOptions();
+        return;
+      }
+
+      const recentBearSites = allSites
+        .filter(site => recentIds.has(site.id) && streamKey(site) === "BEAR RIVER" && Number.isFinite(site.drainageArea))
+        .sort((a, b) => a.drainageArea - b.drainageArea);
+      const defaultPair = recentBearSites.length > 1 ? recentBearSites : [];
+      if (defaultPair.length > 1) compareUpstream.value = defaultPair[0].id;
+      updateDownstreamOptions(defaultPair[1]?.id || "");
+    }
+
+    function comparisonCacheKey(siteId, range) {
+      return `${siteId}|${dateKey(range.start)}|${dateKey(range.end)}`;
+    }
+
+    async function getComparisonDaily(siteId, range) {
+      const key = comparisonCacheKey(siteId, range);
+      if (comparisonDailyCache.has(key)) return comparisonDailyCache.get(key);
+      const request = fetchFeatureCollection(buildObservationUrl("daily", siteId, range))
+        .then(result => result.features)
+        .catch(error => { comparisonDailyCache.delete(key); throw error; });
+      comparisonDailyCache.set(key, request);
+      return request;
+    }
+
+    function setCompareState(title, message) {
+      const state = document.getElementById("compare-state");
+      state.hidden = false;
+      state.innerHTML = `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(message)}</span>`;
+    }
+
+    function dailyPeak(values) {
+      let peak;
+      for (const [date, item] of values) {
+        if (!peak || item.value > peak.value) peak = { date, value: item.value };
+      }
+      return peak;
+    }
+
+    function hydrographPath(days, values, xForIndex, yForValue) {
+      const segments = [];
+      let segment = [];
+      days.forEach((day, index) => {
+        const item = values.get(dateKey(day));
+        if (item) segment.push({ index, value: item.value });
+        else if (segment.length) { segments.push(segment); segment = []; }
+      });
+      if (segment.length) segments.push(segment);
+      return segments.map(points => points.map((point, index) => `${index ? "L" : "M"}${xForIndex(point.index).toFixed(2)} ${yForValue(point.value).toFixed(2)}`).join(" "));
+    }
+
+    function renderComparison(upstreamSite, downstreamSite, upstreamFeatures, downstreamFeatures, range) {
+      const svg = document.getElementById("compare-chart");
+      svg.replaceChildren();
+      const upstreamValues = normalizeDailyFeatures(upstreamFeatures, range);
+      const downstreamValues = normalizeDailyFeatures(downstreamFeatures, range);
+      if (!upstreamValues.size || !downstreamValues.size) {
+        setCompareState("Comparison unavailable", "One or both gages have no daily mean flow in this range.");
+        document.getElementById("peak-summary").innerHTML = "<strong>Peak timing unavailable</strong>Choose another range or pair.";
+        return;
+      }
+
+      const days = [];
+      for (let time = range.start.getTime(); time <= range.end.getTime(); time += 86400000) days.push(new Date(time));
+      const width = 430, height = 205, left = 42, right = 10, top = 14, bottom = 27;
+      const plotWidth = width - left - right, plotHeight = height - top - bottom;
+      const maximum = niceMaximum(Math.max(...[...upstreamValues.values(), ...downstreamValues.values()].map(item => item.value)));
+      const xForIndex = index => left + (days.length <= 1 ? 0 : index / (days.length - 1) * plotWidth);
+      const yForValue = value => top + plotHeight - value / maximum * plotHeight;
+      const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+
+      for (let step = 0; step <= 3; step++) {
+        const value = maximum * (3 - step) / 3;
+        const y = top + plotHeight * step / 3;
+        svg.appendChild(svgElement("line", { x1: left, y1: y, x2: width - right, y2: y, stroke: "#dce5e0", "stroke-width": 1 }));
+        const label = svgElement("text", { x: left - 7, y: y + 3, fill: "#72857f", "font-size": 9, "text-anchor": "end" });
+        label.textContent = compact.format(value);
+        svg.appendChild(label);
+      }
+
+      const dateIndexes = [0, Math.floor((days.length - 1) / 2), days.length - 1];
+      for (const index of dateIndexes) {
+        const label = svgElement("text", { x: xForIndex(index), y: height - 7, fill: "#72857f", "font-size": 9, "text-anchor": index === 0 ? "start" : index === days.length - 1 ? "end" : "middle" });
+        label.textContent = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(days[index]);
+        svg.appendChild(label);
+      }
+
+      for (const path of hydrographPath(days, upstreamValues, xForIndex, yForValue)) svg.appendChild(svgElement("path", { d: path, fill: "none", stroke: "#2f7774", "stroke-width": 2.8, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+      for (const path of hydrographPath(days, downstreamValues, xForIndex, yForValue)) svg.appendChild(svgElement("path", { d: path, fill: "none", stroke: "#b86d37", "stroke-width": 2.8, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+
+      const upstreamPeak = dailyPeak(upstreamValues);
+      const downstreamPeak = dailyPeak(downstreamValues);
+      const peakIndex = peak => days.findIndex(day => dateKey(day) === peak.date);
+      for (const [peak, color] of [[upstreamPeak, "#2f7774"], [downstreamPeak, "#b86d37"]]) {
+        const index = peakIndex(peak);
+        if (index >= 0) svg.appendChild(svgElement("circle", { cx: xForIndex(index), cy: yForValue(peak.value), r: 4, fill: color, stroke: "#fff", "stroke-width": 2 }));
+      }
+
+      const elapsedDays = Math.round((new Date(`${downstreamPeak.date}T00:00:00Z`) - new Date(`${upstreamPeak.date}T00:00:00Z`)) / 86400000);
+      let timing;
+      if (elapsedDays > 0) timing = `The downstream daily maximum occurred ${elapsedDays} day${elapsedDays === 1 ? "" : "s"} later.`;
+      else if (elapsedDays === 0) timing = "Both daily peaks occurred on the same date.";
+      else timing = `The downstream maximum occurred ${Math.abs(elapsedDays)} day${Math.abs(elapsedDays) === 1 ? "" : "s"} before the upstream maximum; narrow the range to one runoff event.`;
+      document.getElementById("peak-summary").innerHTML = `<strong>${escapeHtml(timing)}</strong>Upstream: ${escapeHtml(formatFlow(upstreamPeak.value))} CFS on ${escapeHtml(upstreamPeak.date)} · Downstream: ${escapeHtml(formatFlow(downstreamPeak.value))} CFS on ${escapeHtml(downstreamPeak.date)}. Maxima may reflect different events; narrow the range to one event before interpreting travel time.`;
+      document.getElementById("compare-state").hidden = true;
+      document.getElementById("compare-message").textContent = `${streamKey(upstreamSite)} · ${formatDisplayDate(range.start)}–${formatDisplayDate(range.end)} · shared CFS scale. Order is estimated from drainage area; verify on the map.`;
+      svg.setAttribute("aria-label", `${upstreamSite.name} and ${downstreamSite.name} aligned daily-flow hydrographs`);
+    }
+
+    async function loadComparison() {
+      const upstreamSite = allSites.find(site => site.id === compareUpstream.value);
+      const downstreamSite = allSites.find(site => site.id === compareDownstream.value);
+      if (!upstreamSite || !downstreamSite || upstreamSite.id === downstreamSite.id || streamKey(upstreamSite) !== streamKey(downstreamSite) || !Number.isFinite(upstreamSite.drainageArea) || !Number.isFinite(downstreamSite.drainageArea) || downstreamSite.drainageArea <= upstreamSite.drainageArea) return;
+      if (comparisonController) comparisonController.abort();
+      comparisonController = new AbortController();
+      const controller = comparisonController;
+      const range = { ...activeRange };
+      compareButton.disabled = true;
+      setCompareState("Loading comparison", "Requesting aligned daily mean flows from USGS.");
+      document.getElementById("compare-message").classList.remove("error");
+      try {
+        const [upstreamFeatures, downstreamFeatures] = await Promise.all([
+          getComparisonDaily(upstreamSite.id, range),
+          getComparisonDaily(downstreamSite.id, range)
+        ]);
+        if (controller.signal.aborted) return;
+        renderComparison(upstreamSite, downstreamSite, upstreamFeatures, downstreamFeatures, range);
+      } catch {
+        if (controller.signal.aborted) return;
+        setCompareState("Daily flow unavailable", "The USGS comparison request failed. Press Compare to retry.");
+        document.getElementById("compare-message").classList.add("error");
+        document.getElementById("compare-message").textContent = "Comparison data unavailable; no zero values were substituted.";
+      } finally {
+        if (!controller.signal.aborted) compareButton.disabled = false;
+      }
+    }
+
+    function markComparisonStale() {
+      if (comparisonController) comparisonController.abort();
+      compareButton.disabled = !compareDownstream.value;
+      setCompareState("Comparison needs updating", "Press Compare to load the selected gages and date range.");
+      document.getElementById("peak-summary").innerHTML = "<strong>Peak timing</strong>Press Compare to update the results.";
+    }
+
+    async function fetchLatestValidFlow(siteId, signal) {
+      const latest = await fetchJson(buildObservationUrl("latest-continuous", siteId, activeRange), { signal });
+      if ((latest.features || []).some(feature => hasNumericValue(feature.properties))) {
+        return { features: latest.features || [], fallbackQualifier: "" };
+      }
+      const unavailableQualifiers = [...new Set((latest.features || []).flatMap(feature => feature.properties?.qualifier || []).filter(Boolean))];
+      const recent = await fetchFeatureCollection(buildRecentContinuousUrl(siteId), { signal });
+      return { features: recent.features || [], fallbackQualifier: unavailableQualifiers.join(", ") || "unavailable" };
+    }
+
+    function setQualityState(type, text) {
+      const note = document.getElementById("quality-note");
+      const icon = document.getElementById("quality-icon");
+      note.classList.toggle("error", type === "error");
+      note.classList.toggle("approved", type === "approved");
+      icon.classList.toggle("error", type === "error");
+      icon.classList.toggle("approved", type === "approved");
+      icon.textContent = type === "error" ? "!" : type === "approved" ? "✓" : "i";
+      document.getElementById("quality-text").textContent = text;
+    }
+
+    function setLatestLoading() {
+      document.getElementById("flow-reading").classList.add("loading");
+      const value = document.getElementById("flow-value");
+      value.classList.remove("no-reading");
+      value.innerHTML = '— <span>CFS</span>';
+      document.getElementById("flow-meta").textContent = "Loading the latest discharge…";
+      document.getElementById("reading-status").textContent = "Loading…";
+      setQualityState("info", "Loading USGS data quality information.");
+    }
+
+    function renderLatestFlow(result) {
+      document.getElementById("flow-reading").classList.remove("loading");
+      const valid = (result.features || []).map(feature => feature.properties || {}).filter(hasNumericValue).sort((a, b) => new Date(b.time) - new Date(a.time));
+      const latest = valid[0];
+      const value = document.getElementById("flow-value");
+      if (!latest) {
+        value.textContent = "No valid reading";
+        value.classList.add("no-reading");
+        document.getElementById("flow-meta").textContent = "USGS returned no valid discharge observation.";
+        document.getElementById("reading-status").textContent = "Unavailable";
+        setQualityState("error", "No valid latest discharge reading is available for this gage.");
+        return;
+      }
+      value.classList.remove("no-reading");
+      value.innerHTML = `${escapeHtml(formatFlow(latest.value))} <span>CFS</span>`;
+      document.getElementById("flow-meta").textContent = `Observed ${formatObservationTime(latest.time)}`;
+      const approval = latest.approval_status || "Status unavailable";
+      document.getElementById("reading-status").textContent = approval;
+      if (result.fallbackQualifier) {
+        setQualityState("info", `Newer USGS observations are unavailable (${result.fallbackQualifier}); the most recent valid reading is shown.`);
+      } else if (approval === "Approved") {
+        setQualityState("approved", "This latest USGS reading is approved.");
+      } else if (approval === "Provisional") {
+        setQualityState("info", "This USGS reading is provisional and may change after review.");
+      } else {
+        setQualityState("info", `USGS quality status: ${approval}.`);
+      }
+    }
+
+    function renderLatestError() {
+      document.getElementById("flow-reading").classList.remove("loading");
+      const value = document.getElementById("flow-value");
+      value.textContent = "Data unavailable";
+      value.classList.add("no-reading");
+      document.getElementById("flow-meta").textContent = "The latest-flow request failed.";
+      document.getElementById("reading-status").textContent = "Unavailable";
+      setQualityState("error", "Latest flow could not be loaded. Select the gage again to retry.");
+    }
+
+    function setChartState(title, message, retry = false) {
+      const state = document.getElementById("chart-state");
+      state.hidden = false;
+      state.replaceChildren();
+      const heading = document.createElement("strong");
+      heading.textContent = title;
+      const detail = document.createElement("span");
+      detail.textContent = message;
+      state.append(heading, detail);
+      if (retry) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "primary-button";
+        button.textContent = "Retry";
+        button.addEventListener("click", () => {
+          const site = allSites.find(candidate => candidate.id === selectedId);
+          if (site) loadSelectedSiteData(site, activeRange);
+        });
+        state.appendChild(button);
+      }
+    }
+
+    function setChartLoading() {
+      chartModel = undefined;
+      document.getElementById("chart-inspection").textContent = "Loading daily flow.";
+      const state = document.getElementById("chart-state");
+      state.hidden = false;
+      state.innerHTML = '<div class="loading-ring" aria-hidden="true"></div><strong>Loading daily flow</strong><span>Requesting daily mean discharge from USGS.</span>';
+      document.getElementById("chart-tooltip").hidden = true;
+    }
+
+    function svgElement(name, attributes = {}) {
+      const element = document.createElementNS(SVG_NS, name);
+      for (const [attribute, value] of Object.entries(attributes)) element.setAttribute(attribute, value);
+      return element;
+    }
+
+    function niceMaximum(value) {
+      if (!Number.isFinite(value) || value <= 0) return 1;
+      const power = 10 ** Math.floor(Math.log10(value));
+      const normalized = value / power;
+      const factor = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+      return factor * power;
+    }
+
+    function normalizeDailyFeatures(features, range) {
+      const byDate = new Map();
+      for (const feature of features || []) {
+        const properties = feature.properties || {};
+        const time = String(properties.time || "").slice(0, 10);
+        const value = Number(properties.value);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(time) || !hasNumericValue(properties)) continue;
+        if (time < dateKey(range.start) || time > dateKey(range.end)) continue;
+        const existing = byDate.get(time);
+        if (!existing || String(properties.last_modified || "") > String(existing.lastModified || "")) {
+          byDate.set(time, { value, approval: properties.approval_status, lastModified: properties.last_modified });
+        }
+      }
+      return byDate;
+    }
+
+    function renderHydrograph(features, range) {
+      const svg = document.getElementById("flow-chart");
+      svg.replaceChildren();
+      const values = normalizeDailyFeatures(features, range);
+      const days = [];
+      for (let time = range.start.getTime(); time <= range.end.getTime(); time += 86400000) days.push(new Date(time));
+      document.getElementById("hydrograph-title").textContent = range.type === "year" ? "Past-year hydrograph" : "Custom-range hydrograph";
+      document.getElementById("hydrograph-subtitle").textContent = `${formatDisplayDate(range.start)}–${formatDisplayDate(range.end)} · CFS · ${values.size.toLocaleString()} valid days`;
+      if (!values.size) {
+        chartModel = undefined;
+        setChartState("No daily flow in this period", "Choose another date range or gage.");
+        return;
+      }
+
+      const width = 820, height = 275, left = 54, right = 16, top = 14, bottom = 32;
+      const plotWidth = width - left - right, plotHeight = height - top - bottom;
+      const plotBottom = top + plotHeight;
+      const maxValue = niceMaximum(Math.max(...[...values.values()].map(item => item.value)));
+      const xForIndex = index => left + (days.length <= 1 ? 0 : index / (days.length - 1) * plotWidth);
+      const yForValue = value => top + plotHeight - value / maxValue * plotHeight;
+      const axisFormat = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+
+      for (let step = 0; step <= 4; step++) {
+        const value = maxValue * (4 - step) / 4;
+        const y = top + plotHeight * step / 4;
+        svg.appendChild(svgElement("line", { x1: left, y1: y, x2: width - right, y2: y, stroke: "#dce5e0", "stroke-width": 1 }));
+        const label = svgElement("text", { x: left - 9, y: y + 4, fill: "#72857f", "font-size": 11, "text-anchor": "end" });
+        label.textContent = axisFormat.format(value);
+        svg.appendChild(label);
+      }
+
+      const tickIndexes = [...new Set([0, Math.round((days.length - 1) * .25), Math.round((days.length - 1) * .5), Math.round((days.length - 1) * .75), days.length - 1])];
+      for (const index of tickIndexes) {
+        const label = svgElement("text", { x: xForIndex(index), y: height - 8, fill: "#72857f", "font-size": 11, "text-anchor": index === 0 ? "start" : index === days.length - 1 ? "end" : "middle" });
+        label.textContent = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(days[index]);
+        svg.appendChild(label);
+      }
+
+      const segments = [];
+      let segment = [];
+      days.forEach((day, index) => {
+        const item = values.get(dateKey(day));
+        if (item) {
+          segment.push({ index, value: item.value });
+        } else if (segment.length) {
+          segments.push(segment);
+          segment = [];
+        }
+      });
+      if (segment.length) segments.push(segment);
+
+      for (const points of segments) {
+        const lineData = points.map((point, index) => `${index ? "L" : "M"}${xForIndex(point.index).toFixed(2)} ${yForValue(point.value).toFixed(2)}`).join(" ");
+        if (points.length > 1) {
+          const firstX = xForIndex(points[0].index), lastX = xForIndex(points.at(-1).index);
+          svg.appendChild(svgElement("path", { d: `${lineData} L${lastX.toFixed(2)} ${plotBottom} L${firstX.toFixed(2)} ${plotBottom} Z`, fill: "#d8ebe8", opacity: .82 }));
+          svg.appendChild(svgElement("path", { d: lineData, fill: "none", stroke: "#2f7774", "stroke-width": 3.5, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+        } else {
+          svg.appendChild(svgElement("circle", { cx: xForIndex(points[0].index), cy: yForValue(points[0].value), r: 2.5, fill: "#2f7774" }));
+        }
+      }
+
+      let missingStart = null;
+      days.forEach((day, index) => {
+        const missing = !values.has(dateKey(day));
+        if (missing && missingStart === null) missingStart = index;
+        if ((!missing || index === days.length - 1) && missingStart !== null) {
+          const endIndex = missing ? index : index - 1;
+          const x1 = xForIndex(missingStart);
+          const x2 = Math.max(x1 + 3, xForIndex(endIndex));
+          svg.appendChild(svgElement("line", { x1, y1: plotBottom - 3, x2, y2: plotBottom - 3, stroke: "#a94f45", "stroke-width": 4, "stroke-linecap": "round" }));
+          missingStart = null;
+        }
+      });
+
+      const hover = svgElement("g", { id: "chart-hover", visibility: "hidden" });
+      hover.appendChild(svgElement("line", { id: "chart-guide", y1: top, y2: plotBottom, stroke: "#78908a", "stroke-width": 1, "stroke-dasharray": "4 4" }));
+      hover.appendChild(svgElement("circle", { id: "chart-point", r: 4, fill: "#2f7774", stroke: "#fff", "stroke-width": 2 }));
+      svg.appendChild(hover);
+      svg.appendChild(svgElement("rect", { x: left, y: top, width: plotWidth, height: plotHeight, fill: "transparent", "pointer-events": "all" }));
+      chartModel = { days, values, width, height, left, plotWidth, plotBottom, maxValue, xForIndex, yForValue };
+      chartInspectionIndex = 0;
+      document.getElementById("chart-state").hidden = true;
+    }
+
+    function handleChartPointer(event) {
+      if (!chartModel) return;
+      const svg = document.getElementById("flow-chart");
+      const bounds = svg.getBoundingClientRect();
+      const viewX = (event.clientX - bounds.left) / bounds.width * chartModel.width;
+      const index = Math.max(0, Math.min(chartModel.days.length - 1, Math.round((viewX - chartModel.left) / chartModel.plotWidth * (chartModel.days.length - 1))));
+      inspectChartDay(index);
+    }
+
+    function inspectChartDay(index) {
+      if (!chartModel) return;
+      chartInspectionIndex = index;
+      const bounds = document.getElementById("flow-chart").getBoundingClientRect();
+      const day = chartModel.days[index];
+      const item = chartModel.values.get(dateKey(day));
+      const x = chartModel.xForIndex(index);
+      const y = item ? chartModel.yForValue(item.value) : chartModel.plotBottom - 3;
+      const hover = document.getElementById("chart-hover");
+      const guide = document.getElementById("chart-guide");
+      const point = document.getElementById("chart-point");
+      hover.setAttribute("visibility", "visible");
+      guide.setAttribute("x1", x); guide.setAttribute("x2", x);
+      point.setAttribute("cx", x); point.setAttribute("cy", y); point.setAttribute("fill", item ? "#2f7774" : "#a94f45");
+      const tooltip = document.getElementById("chart-tooltip");
+      tooltip.replaceChildren();
+      const strong = document.createElement("strong");
+      strong.textContent = item ? `${formatFlow(item.value)} CFS` : "No daily value";
+      const dateText = document.createElement("span");
+      dateText.textContent = formatDisplayDate(day);
+      document.getElementById("chart-inspection").textContent = `${formatDisplayDate(day)}: ${item ? `${formatFlow(item.value)} CFS` : "No daily value"}.`;
+      tooltip.append(strong, dateText);
+      tooltip.style.left = `${x / chartModel.width * bounds.width}px`;
+      tooltip.style.top = `${y / chartModel.height * bounds.height}px`;
+      tooltip.hidden = false;
+    }
+
+    function hideChartPointer() {
+      document.getElementById("chart-tooltip").hidden = true;
+      document.getElementById("chart-hover")?.setAttribute("visibility", "hidden");
+    }
+
+    async function loadSelectedSiteData(site, range) {
+      if (!site) return;
+      if (selectedDataController) selectedDataController.abort();
+      selectedDataController = new AbortController();
+      const { signal } = selectedDataController;
+      setLatestLoading();
+      setChartLoading();
+      document.getElementById("hydrograph-subtitle").textContent = `${formatDisplayDate(range.start)}–${formatDisplayDate(range.end)} · CFS`;
+      const [latestResult, dailyResult] = await Promise.allSettled([
+        fetchLatestValidFlow(site.id, signal),
+        fetchFeatureCollection(buildObservationUrl("daily", site.id, range), { signal })
+      ]);
+      if (signal.aborted || selectedId !== site.id) return;
+      if (latestResult.status === "fulfilled") renderLatestFlow(latestResult.value);
+      else renderLatestError();
+      if (dailyResult.status === "fulfilled") renderHydrograph(dailyResult.value.features, range);
+      else setChartState("Daily flow unavailable", "The USGS daily-flow request failed.", true);
+    }
+
+    function updateSiteDetails(site, forceReload = false) {
+      if (!site) return;
+      const siteChanged = selectedId !== site.id;
+      selectedId = site.id;
+      document.getElementById("station-name").textContent = site.name;
+      document.getElementById("station-id").textContent = `USGS ${site.number}`;
+      document.getElementById("drainage-area").textContent = Number.isFinite(site.drainageArea) ? `${site.drainageArea.toLocaleString()} mi²` : "Not reported";
+      applySelectedStatus(site);
+      document.getElementById("usgs-link").href = `https://waterdata.usgs.gov/monitoring-location/${encodeURIComponent(site.id)}/`;
+      gageSelect.value = site.id;
+      if (siteChanged || forceReload || !chartModel) loadSelectedSiteData(site, activeRange);
+      if (siteChanged || forceReload || annualFailedSiteId === site.id || yearSelect.options.length === 0) loadAnnualStatistics(site);
+    }
+
+    function updateSelect(sites) {
+      const previous = selectedId;
+      gageSelect.replaceChildren();
+      for (const site of sites) {
+        const option = document.createElement("option");
+        option.value = site.id;
+        option.textContent = `${site.number} — ${site.name}`;
+        gageSelect.appendChild(option);
+      }
+      gageSelect.disabled = sites.length === 0;
+      const selected = sites.find(site => site.id === previous) || sites.find(site => site.number === "10011500") || sites[0];
+      updateSiteDetails(selected);
+    }
+
+    function renderSites() {
+      markerLayer.clearLayers();
+      markerById = new Map();
+      const visibleSites = filterMode === "recent" ? allSites.filter(site => recentIds.has(site.id)) : allSites;
+      for (const site of visibleSites) {
+        if (!Number.isFinite(site.lat) || !Number.isFinite(site.lng)) continue;
+        const isRecent = recentIds.has(site.id);
+        const status = runoffActive ? runoffStatusById.get(site.id) : markerStatusById.get(site.id);
+        const statusMeta = STATUS_META[status?.key || "unavailable"];
+        const marker = L.circleMarker([site.lat, site.lng], {
+          radius: isRecent ? 6.5 : 4.5,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: isRecent ? statusMeta.color : STATUS_META.unavailable.color,
+          fillOpacity: isRecent ? .95 : .72
+        });
+        marker.bindPopup(markerPopup(site));
+        marker.on("click", () => updateSiteDetails(site));
+        marker.addTo(markerLayer);
+        markerById.set(site.id, marker);
+      }
+      const label = filterMode === "recent" ? "recently reporting gages" : "stream sites in the basin";
+      mapCount.innerHTML = `<span class="count">${visibleSites.length.toLocaleString()}</span> ${label}`;
+      updateSelect(visibleSites);
+    }
+
+    async function loadMapData() {
+      showLoading();
+      recentButton.disabled = false;
+      document.getElementById("refresh-text").textContent = "Loading USGS data…";
+      const [boundaryResult, sitesResult, recentResult] = await Promise.allSettled([
+        fetchJson(DATA_URLS.boundary), fetchJson(DATA_URLS.sites), fetchJson(DATA_URLS.recent)
+      ]);
+
+      if (boundaryLayer) { boundaryLayer.remove(); boundaryLayer = undefined; }
+      if (boundaryResult.status === "fulfilled" && boundaryResult.value.features?.length) {
+        boundaryLayer = L.geoJSON(boundaryResult.value, { style: { color: "#195652", weight: 3, fillColor: "#85b8b1", fillOpacity: .12 } }).addTo(map);
+        map.fitBounds(boundaryLayer.getBounds(), { padding: [22, 22] });
+        boundaryLayer.bringToBack();
+      } else {
+        map.setView([42.15, -112.35], 6);
+      }
+
+      if (sitesResult.status === "rejected") {
+        allSites = [];
+        markerLayer.clearLayers();
+        gageSelect.innerHTML = "<option>Gages unavailable</option>";
+        gageSelect.disabled = true;
+        mapCount.innerHTML = '<span class="count">0</span> gages loaded';
+        document.getElementById("refresh-text").textContent = "USGS site request failed";
+        showProblem("Gage data unavailable", "The app could not load USGS stream sites. Check the connection and retry.");
+        return;
+      }
+
+      allSites = (sitesResult.value.features || []).map(siteFromFeature).filter(site => site.id).sort((a, b) => a.name.localeCompare(b.name));
+      if (recentResult.status === "fulfilled") {
+        recentIds = new Set((recentResult.value.features || []).map(feature => feature.properties?.monitoring_location_id).filter(Boolean));
+        filterMode = "recent";
+      } else {
+        recentIds = new Set();
+        filterMode = "all";
+        recentButton.disabled = true;
+      }
+      setFilter(filterMode);
+      initializeComparisonControls();
+
+      const refreshed = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date());
+      document.getElementById("refresh-text").textContent = `Last refreshed ${refreshed}`;
+      const partialFailures = [boundaryResult, recentResult].filter(result => result.status === "rejected").length;
+      if (partialFailures) {
+        showProblem("Some map data is unavailable", "Available gages are shown, but the boundary or recent-reporting filter could not be loaded.", true);
+      } else {
+        mapStatus.hidden = true;
+      }
+      if (recentIds.size) loadMarkerStatuses();
+    }
+
+    recentButton.addEventListener("click", () => setFilter("recent"));
+    allButton.addEventListener("click", () => setFilter("all"));
+    gageSelect.addEventListener("change", () => {
+      const site = allSites.find(candidate => candidate.id === gageSelect.value);
+      updateSiteDetails(site);
+      const marker = markerById.get(site?.id);
+      if (marker) { map.panTo(marker.getLatLng()); marker.openPopup(); }
+    });
+    yearSelect.addEventListener("change", async () => {
+      const year = Number(yearSelect.value);
+      if (!selectedId || !Number.isInteger(year)) return;
+      try {
+        const statistics = await getAnnualStatistics(selectedId);
+        if (Number(yearSelect.value) === year) renderAnnualStatistic(statistics, year);
+      } catch {
+        annualFailedSiteId = selectedId;
+        setAnnualState("Data unavailable", "—", "The request failed. Click this gage on the map to retry.");
+      }
+    });
+    runoffSlider.addEventListener("input", () => {
+      stopRunoffPlayback();
+      showRunoffDay(Number(runoffSlider.value));
+    });
+    runoffYearSelect.addEventListener("change", () => {
+      stopRunoffPlayback();
+      runoffSlider.value = "0";
+      showRunoffDay(0);
+    });
+    runoffPlayButton.addEventListener("click", startRunoffPlayback);
+    document.getElementById("runoff-reset").addEventListener("click", restoreCurrentMap);
+    compareUpstream.addEventListener("change", () => { updateDownstreamOptions(); markComparisonStale(); });
+    compareDownstream.addEventListener("change", markComparisonStale);
+    retryAvailability.addEventListener("click", () => updateDownstreamOptions());
+    compareButton.addEventListener("click", loadComparison);
+    const rangeSelect = document.getElementById("range-select");
+    const customRange = document.getElementById("custom-range");
+    const startDateInput = document.getElementById("start-date");
+    const endDateInput = document.getElementById("end-date");
+    const rangeMessage = document.getElementById("range-message");
+    const todayKey = dateKey(getPastYearRange().end);
+    startDateInput.value = dateKey(activeRange.start);
+    endDateInput.value = dateKey(activeRange.end);
+    startDateInput.max = todayKey;
+    endDateInput.max = todayKey;
+
+    rangeSelect.addEventListener("change", () => {
+      const custom = rangeSelect.value === "custom";
+      customRange.hidden = !custom;
+      rangeMessage.textContent = "";
+      if (!custom) {
+        activeRange = getPastYearRange();
+        startDateInput.value = dateKey(activeRange.start);
+        endDateInput.value = dateKey(activeRange.end);
+        const site = allSites.find(candidate => candidate.id === selectedId);
+        if (site) loadSelectedSiteData(site, activeRange);
+        markComparisonStale();
+        updateDownstreamOptions(compareDownstream.value);
+      }
+    });
+
+    document.getElementById("apply-range").addEventListener("click", () => {
+      rangeMessage.textContent = "";
+      if (!startDateInput.value || !endDateInput.value) {
+        rangeMessage.textContent = "Choose both a start date and an end date.";
+        return;
+      }
+      const start = new Date(`${startDateInput.value}T00:00:00Z`);
+      const end = new Date(`${endDateInput.value}T00:00:00Z`);
+      const today = getPastYearRange().end;
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+        rangeMessage.textContent = "Enter valid start and end dates.";
+        return;
+      }
+      if (start > end) {
+        rangeMessage.textContent = "The start date must be on or before the end date.";
+        return;
+      }
+      if (end > today) {
+        rangeMessage.textContent = "The end date cannot be in the future.";
+        return;
+      }
+      activeRange = { start, end, type: "custom" };
+      const site = allSites.find(candidate => candidate.id === selectedId);
+      if (site) loadSelectedSiteData(site, activeRange);
+      markComparisonStale();
+      updateDownstreamOptions(compareDownstream.value);
+    });
+
+    document.getElementById("flow-chart").addEventListener("pointermove", handleChartPointer);
+    document.getElementById("flow-chart").addEventListener("pointerleave", hideChartPointer);
+    document.getElementById("flow-chart").addEventListener("keydown", event => {
+      if (!chartModel || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const index = event.key === "Home" ? 0 : event.key === "End" ? chartModel.days.length - 1 : Math.max(0, Math.min(chartModel.days.length - 1, chartInspectionIndex + (event.key === "ArrowRight" ? 1 : -1)));
+      inspectChartDay(index);
+    });
+    initializeRunoffYears();
+    loadMapData();
+  </script>
+</body>
+</html>
