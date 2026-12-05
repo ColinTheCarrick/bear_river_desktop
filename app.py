@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import math
 import os
@@ -16,8 +17,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from matplotlib import dates as mdates
 
@@ -147,7 +149,7 @@ def day_values(features: list[dict], date_range: tuple[date, date]) -> dict[date
         try:
             when, value = date.fromisoformat(str(p.get("time", ""))[:10]), float(p.get("value"))
             if math.isfinite(value) and start <= when <= end:
-                values[when] = (value, str(p.get("approval_status", "")))
+                values[when] = (value, str(p.get("approval_status") or ""))
         except (ValueError, TypeError):
             continue
     return values
@@ -157,6 +159,26 @@ def daily_url(site_id: str, start: date, end: date) -> str:
     params = urllib.parse.urlencode({"f": "json", "limit": 10000, "monitoring_location_id": site_id,
         "parameter_code": "00060", "statistic_id": "00003", "datetime": f"{start.isoformat()}/{end.isoformat()}"})
     return f"{BASE}/daily/items?{params}"
+
+
+def write_daily_csv(path, date_range, series):
+    start, end = date_range
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8-sig", newline="", dir=path.parent,
+                                prefix=".bear-river-", suffix=".tmp", delete=False) as output:
+            temporary_path = Path(output.name)
+            writer = csv.writer(output)
+            writer.writerow(("date", "gage_id", "discharge_cfs", "approval_status"))
+            for offset in range((end - start).days + 1):
+                day = start + timedelta(days=offset)
+                for site_id, observations in series:
+                    discharge, approval = observations.get(day, ("", ""))
+                    writer.writerow((day.isoformat(), site_id, discharge, approval))
+        temporary_path.replace(path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 class BearRiverApp:
@@ -319,6 +341,9 @@ class BearRiverApp:
         self.start_entry = ttk.Entry(controls, width=12); self.start_entry.pack(side="left", padx=(8, 3)); self.start_entry.insert(0, "YYYY-MM-DD")
         self.end_entry = ttk.Entry(controls, width=12); self.end_entry.pack(side="left", padx=3); self.end_entry.insert(0, "YYYY-MM-DD")
         ttk.Button(controls, text="Apply", command=self._apply_range).pack(side="left", padx=3)
+        self.daily_csv_button = ttk.Button(controls, text="Export CSV", state="disabled",
+                                           command=lambda: self._save_daily_csv(self.daily_csv_data))
+        self.daily_csv_button.pack(side="right")
         self.chart_summary = "Select a gage to load daily flows."
         self.chart_info = tk.Label(hydro, text=self.chart_summary, bg="white", fg="#667b77", anchor="w")
         self.chart_info.pack(fill="x")
@@ -347,6 +372,9 @@ class BearRiverApp:
         btnrow = tk.Frame(tools, bg="white"); btnrow.pack(fill="x", pady=5)
         ttk.Button(btnrow, text="Compare hydrographs", command=self._load_comparison).pack(side="left")
         ttk.Button(btnrow, text="Retry availability", command=self._check_candidates).pack(side="left", padx=6)
+        self.comparison_csv_button = ttk.Button(btnrow, text="Export CSV", state="disabled",
+                                                command=lambda: self._save_daily_csv(self.comparison_csv_data))
+        self.comparison_csv_button.pack(side="right")
         self.compare_info = tk.Label(tools, text="Pairs are matched by stream name and drainage area.", bg="white", fg="#667b77", anchor="w", wraplength=430); self.compare_info.pack(fill="x")
         self.compare_chart = Hydrograph(tools, height=2.5)
         self.compare_chart.pack(fill="x", pady=(5, 0))
@@ -362,10 +390,31 @@ class BearRiverApp:
         self._range_changed()
         self.active_range = self._range()
         self.daily: dict[date, tuple[float, str]] = {}
+        self.daily_csv_data = None
+        self.comparison_csv_data = None
         self.gage_data_request = None
         self.comparison_request = None
         self.availability_request = None
         self.compare_candidates = []
+
+    def _save_daily_csv(self, data):
+        if data is None:
+            return
+        date_range, series = data
+        start, end = date_range
+        site_numbers = "-".join(site_id.removeprefix("USGS-") for site_id, _ in series)
+        filename = filedialog.asksaveasfilename(
+            parent=self.root, title="Export daily flows", defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv")], initialfile=f"bear-river-{site_numbers}_{start}_{end}.csv",
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        self._background(
+            lambda: write_daily_csv(path, date_range, series),
+            lambda _result: messagebox.showinfo("CSV saved", f"Saved daily flows to:\n{path}", parent=self.root),
+            lambda error: messagebox.showerror("Could not export CSV", str(error), parent=self.root),
+        )
 
     def _background(self, work, done, error=None):
         def runner():
@@ -606,6 +655,8 @@ class BearRiverApp:
         start, end = date_range
         request = self.gage_data_request = object()
         self.daily = {}
+        self.daily_csv_data = None
+        self.daily_csv_button.state(["disabled"])
         self.chart_summary = f"Loading {start:%b %d, %Y} – {end:%b %d, %Y} · CFS"
         self.chart_info.configure(text=self.chart_summary)
         self.chart.show_message("Loading daily flows…")
@@ -624,6 +675,8 @@ class BearRiverApp:
             self.chart_info.configure(text=self.chart_summary)
             if self.daily:
                 self.chart.plot(f"USGS {gage.number} · Daily discharge", date_range, [(gage.number, "#2f7774", self.daily)])
+                self.daily_csv_data = (date_range, ((gage.id, self.daily),))
+                self.daily_csv_button.state(["!disabled"])
             else:
                 self.chart.show_message("No daily flow in this period")
             valid = []
@@ -976,6 +1029,8 @@ class BearRiverApp:
 
     def _mark_compare_stale(self):
         self.comparison_request = None
+        self.comparison_csv_data = None
+        self.comparison_csv_button.state(["disabled"])
         self.compare_chart.show_message("Select two gages to compare")
         self.peak_label.configure(text="Peak timing: choose a pair and click Compare hydrographs.")
 
@@ -984,6 +1039,8 @@ class BearRiverApp:
         downstream = self._selected_from_combo(self.downstream_combo, self.gages)
         if not upstream or not downstream:
             return
+        self.comparison_csv_data = None
+        self.comparison_csv_button.state(["disabled"])
         request = self.comparison_request = object()
         date_range = self.active_range
         start, end = date_range
@@ -1008,6 +1065,8 @@ class BearRiverApp:
                 (f"Upstream · {upstream.number}", "#2f7774", upper),
                 (f"Downstream · {downstream.number}", "#995223", lower),
             ])
+            self.comparison_csv_data = (date_range, ((upstream.id, upper), (downstream.id, lower)))
+            self.comparison_csv_button.state(["!disabled"])
             upper_peak = max(upper, key=lambda day: upper[day][0])
             lower_peak = max(lower, key=lambda day: lower[day][0])
             elapsed = (lower_peak - upper_peak).days

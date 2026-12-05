@@ -7,6 +7,7 @@ This is a Python desktop application built with Tkinter for exploring and compar
 - A filter to show gages that have reported flow recently, historical gages, or both. Show recently reporting gages by default; let users turn on historical gages.
 - A slider date range for a hydrograph, such as the past year or a custom range. Add a year selector using a selected calandar year, but the current year is not included.
 - Each hydrograph has an embedded Matplotlib navigation toolbar. Use it to pan, zoom, return to the full view with Home, and save the plotted figure as an image.
+- Each loaded hydrograph has an Export CSV button that prompts for a filename and destination.
 - A drop down list of the gages for the user to select one or more gages to compare.
 - A playback slider to replay daily flows through the spring runoff season.
 - Let the user select two gages on the same river for an upstream/downstream hydrograph comparison.
@@ -37,6 +38,7 @@ This is a Python desktop application built with Tkinter for exploring and compar
 - Color each gage marker by how its latest available daily mean flow compares with the historical median for that calendar date: well below normal, normal, or well above normal. Provide a legend, and indicate when status is unavailable.
 - Provide a slider that steps through daily flows across the spring runoff season and updates the map to replay how flows change over the season.
 - For two selected gages on the same river, show their upstream and downstream hydrographs in one embedded Matplotlib plot on shared date and CFS axes. Identify both gages in the legend, show missing days as gaps, and report both peak dates and the time between them.
+- Export daily mean flows for the selected gage or pair over the full applied date range. The CSV opens in Excel and contains one row per date per gage, with columns for date, USGS gage ID, discharge in CFS, and approval status. Leave discharge and approval blank where a daily observation is missing. Write measured zero as a number.
 - If coverage is below 300 valid days, display "Insufficient data."
 ## Look and feel
 Use clear, accessible marker colors for flow status that fit the cool earth-tone palette and remain easy to distinguish.
@@ -50,6 +52,7 @@ Clean and professional, like a commercial engineering desktop app, with white ca
 - Part 2 - Mean annual flow: For gage 10011500, calculate the mean of the valid daily mean flows from January 1 through December 31, 2025. Confirm coverage meets the app's 300-day minimum. The reference value is 141.1268493 CFS, so the app should display 141 CFS when rounded to three significant figures.
 - Part 3 - New map and comparison features: Confirm marker categories match the same-date historical median calculation, the spring runoff slider updates flows in date order, and a same-river upstream/downstream pair displays aligned hydrographs with the correct time between peaks.
 - Part 4 - Hydrograph controls: In both plots, zoom in, pan, and use Home to restore the full date range. Save each figure as a PNG and confirm it contains labeled axes and the expected series. Check that a missing day creates a gap and a day with zero flow appears at zero CFS.
+- Part 5 - CSV export: Export a single gage and an upstream/downstream comparison. Confirm the files cover the applied date range, contain the correct gage IDs and approval statuses, and distinguish blank missing readings from numeric zero. Zoom into a plot and confirm that its CSV still covers the full applied range.
 ## Out of scope
 - Flow forecasts and operational alerts.
 - Gages outside the bear river basin.
