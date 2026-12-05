@@ -1,0 +1,1 @@
+- Asked: “Update spec.md to describe a Python desktop app using Tkinter. Don't build anything.” Changed: Rewrote the spec’s application description, map requirement, outputs, and look and feel for a Tkinter desktop app; no application code was built. Worked: Yes, the spec now describes a Python/Tkinter desktop application.
