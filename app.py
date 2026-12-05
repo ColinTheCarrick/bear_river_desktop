@@ -26,6 +26,8 @@ STATS = "https://api.waterdata.usgs.gov/statistics/v0"
 BOUNDARY_URL = ("https://hydro.nationalmap.gov/arcgis/rest/services/wbd/MapServer/2/query?"
                 "where=huc4%3D%271601%27&outFields=huc4%2Cname&returnGeometry=true&f=geojson&outSR=4326")
 COLORS = {"below": "#6f4e78", "normal": "#3e7c5a", "above": "#995223", "unavailable": "#767b79"}
+RUNOFF_DAYS = 91
+RUNOFF_STEP_MS = 550
 STREAM_NAMES = sorted([
     "LITTLE BEAR RIVER", "BLACKSMITH FORK", "SMITHS FORK", "BEAR RIVER", "CUB RIVER",
     "LOGAN RIVER", "THOMAS FORK", "SULPHUR CREEK", "MILL CREEK", "MINK CREEK",
@@ -65,10 +67,16 @@ def request_json(url: str, timeout: int = 35) -> dict:
 
 def features_paged(url: str) -> list[dict]:
     items, next_url = [], url
+    visited = set()
     while next_url:
+        if next_url in visited:
+            raise ValueError("USGS returned a repeated page")
+        visited.add(next_url)
         page = request_json(next_url)
         items.extend(page.get("features", []))
         next_url = next((link.get("href") for link in page.get("links", []) if link.get("rel") == "next"), None)
+        if not next_url and page.get("next"):
+            next_url = f"{url}&{urllib.parse.urlencode({'next_token': page['next']})}"
     return items
 
 
@@ -104,6 +112,11 @@ class BearRiverApp:
         self.recent_ids: set[str] = set()
         self.statuses: dict[str, tuple[str, float | None, float | None]] = {}
         self.runoff_cache = {}
+        self.runoff_loading = set()
+        self.runoff_key = None
+        self.runoff_statuses = None
+        self.runoff_timer = None
+        self.playing = False
         self.daily_cache = {}
         self.selected: Gage | None = None
         self.markers = {}
@@ -112,6 +125,7 @@ class BearRiverApp:
         self.range_mode = tk.StringVar(value="Past year")
         self.selected_year = tk.StringVar()
         self.runoff_year = tk.StringVar()
+        self.runoff_index = tk.DoubleVar(value=0)
         self._build_ui()
         self._load_map_data()
 
@@ -253,7 +267,8 @@ class BearRiverApp:
         tk.Label(row, text="Season year", bg="white", fg="#4e6561").pack(side="left")
         self.runoff_combo = ttk.Combobox(row, textvariable=self.runoff_year, state="readonly", width=8); self.runoff_combo.pack(side="right")
         self.runoff_date = tk.Label(tools, text="April 1 · Day 1 of 91", bg="white", fg="#173633", font=("Georgia", 12, "bold")); self.runoff_date.pack(anchor="w", pady=(8, 0))
-        self.runoff_slider = ttk.Scale(tools, from_=0, to=90, command=self._runoff_slide); self.runoff_slider.pack(fill="x")
+        self.runoff_slider = ttk.Scale(tools, from_=0, to=RUNOFF_DAYS - 1, variable=self.runoff_index, command=self._runoff_slide)
+        self.runoff_slider.pack(fill="x")
         self.runoff_message = tk.Label(tools, text="Slide or play to recolor recent gages.", bg="white", fg="#667b77", anchor="w", wraplength=430); self.runoff_message.pack(fill="x", pady=3)
         buttons = tk.Frame(tools, bg="white"); buttons.pack(fill="x")
         self.play_button = ttk.Button(buttons, text="▶ Play season", command=self._toggle_play); self.play_button.pack(side="left")
@@ -271,7 +286,7 @@ class BearRiverApp:
         self.compare_chart = tk.Canvas(tools, bg="white", height=105, highlightthickness=0); self.compare_chart.pack(fill="x", pady=(5, 0))
         self.peak_label = tk.Label(tools, text="Peak timing: choose a pair.", bg="#f2f6f3", fg="#4e6561", anchor="w", justify="left", wraplength=430, padx=8, pady=6); self.peak_label.pack(fill="x")
         self.runoff_year.set(str(date.today().year - 1)); self.runoff_combo["values"] = [str(y) for y in range(date.today().year - 1, date.today().year - 10, -1)]
-        self.runoff_combo.bind("<<ComboboxSelected>>", lambda _e: (self.runoff_slider.set(0), self._runoff_slide(0)))
+        self.runoff_combo.bind("<<ComboboxSelected>>", self._change_runoff_year)
         today=date.today()
         try: past=today.replace(year=today.year-1)
         except ValueError: past=today.replace(year=today.year-1,day=28)
@@ -280,7 +295,6 @@ class BearRiverApp:
         self._range_changed()
         self.daily: dict[date, tuple[float, str]] = {}
         self.compare_data = None
-        self.playing = False
 
     def _background(self, work, done, error=None):
         def runner():
@@ -364,6 +378,8 @@ class BearRiverApp:
             if "recent" in layers:
                 self.recent_ids = layers["recent"]
             self.recent_ids.intersection_update(gage.id for gage in self.gages)
+            if self.runoff_key is not None and self.runoff_key[1] != self.recent_ids:
+                self._restore_status()
             if "recent" not in layers and self.has_live_gages:
                 messages.append("Recent reporting filter could not be refreshed.")
 
@@ -419,8 +435,7 @@ class BearRiverApp:
         self.markers.clear()
         selected_id = self.selected.id if self.selected else None
         for gage in visible:
-            status = self.statuses.get(gage.id, ("unavailable", None, None))[0]
-            color = COLORS[status] if gage.id in self.recent_ids else COLORS["unavailable"]
+            color = COLORS[self._shown_status(gage.id)]
             self.markers[gage.id] = self.map.set_marker(
                 gage.lat, gage.lon, text=gage.number if gage.id == selected_id else None, marker_color_circle=color,
                 marker_color_outside="#ffffff", command=lambda _m, g=gage: self._select_gage(g))
@@ -444,18 +459,34 @@ class BearRiverApp:
             if gage.id in self.markers:
                 self.markers[gage.id].set_text(gage.number)
             self.map.set_position(gage.lat, gage.lon)
-        status = self.statuses.get(gage.id, ("unavailable", None, None))
-        self._show_status(gage, status)
+        self._show_status(gage.id)
         self.flow_value.configure(text="Loading…")
         self.flow_time.configure(text="Requesting the most recent valid reading…")
         self.annual_label.configure(text="Loading annual statistics…")
         self._load_gage_data(gage)
         self._load_annual(gage)
 
-    def _show_status(self, gage, status):
-        key, latest, median = status
+    def _shown_status(self, site_id):
+        if site_id not in self.recent_ids:
+            return "unavailable"
+        statuses = self.statuses if self.runoff_statuses is None else self.runoff_statuses
+        return statuses.get(site_id, ("unavailable", None, None))[0]
+
+    def _show_status(self, site_id):
+        key = self._shown_status(site_id)
         labels = {"below": "Well below normal", "normal": "Normal", "above": "Well above normal", "unavailable": "Unavailable"}
         self.status_badge.configure(text=labels[key], bg=COLORS[key], fg="white")
+
+    def _update_marker_colors(self):
+        for site_id, marker in self.markers.items():
+            color = COLORS[self._shown_status(site_id)]
+            if marker.marker_color_circle != color:
+                marker.marker_color_circle = color
+                # The widget uses this color when a marker scrolls into view.
+                if marker.big_circle is not None:
+                    self.map.canvas.itemconfigure(marker.big_circle, fill=color)
+        if self.selected:
+            self._show_status(self.selected.id)
 
     def _range(self):
         today = date.today()
@@ -657,44 +688,102 @@ class BearRiverApp:
                 entry=latest.get(sid); normal=normals.get(sid)
                 status=self._status(entry[0] if entry else None,normal)
                 self.statuses[sid]=(status,entry[0] if entry else None,normal[0] if normal else None)
-            self._render_markers()
-            if self.selected: self._show_status(self.selected,self.statuses.get(self.selected.id,("unavailable",None,None)))
+            self._update_marker_colors()
         self._background(load, ready, lambda exc: self.map_error.set(f"Marker classifications unavailable: {exc}"))
 
     def _runoff_slide(self, value):
-        index=round(float(value)); year=int(self.runoff_year.get() or date.today().year-1)
-        start=date(year,4,1); target=start+timedelta(days=index)
-        self.runoff_date.configure(text=f"{target:%B} {target.day} · Day {index+1} of 91")
-        if not self.recent_ids: return
-        if year in self.runoff_cache:
-            self._apply_runoff_day(year,target); return
-        self.runoff_message.configure(text=f"Loading cached runoff data for {year}…")
-        def load():
-            start,end=date(year,4,1),date(year,6,30)
-            params=urllib.parse.urlencode({"f":"json","limit":10000,"hydrologic_unit_code":"1601","parameter_code":"00060","statistic_id":"00003","datetime":f"{start}/{end}"})
-            daily=features_paged(f"{BASE}/daily/items?{params}")
-            normals={}
-            ids=list(self.recent_ids)
-            for i in range(0,len(ids),10):
-                normals.update(self._runoff_normals(features_paged(self._statistics_url("observationNormals",ids[i:i+10],start="04-01",end="06-30"))))
-            by_day={}
-            for f in daily:
-                p=f.get("properties",{}); sid=str(p.get("monitoring_location_id",""))
-                try: by_day[(sid,date.fromisoformat(str(p.get("time"))[:10]))]=float(p.get("value"))
-                except (ValueError,TypeError): pass
-            return by_day,normals
-        def ready(data): self.runoff_cache[year]=data; self._apply_runoff_day(year,target)
-        self._background(load,ready,lambda exc:self.runoff_message.configure(text=f"Runoff data unavailable: {exc}. Move the slider to retry."))
+        self._stop_runoff_playback()
+        index = round(float(value))
+        self.runoff_index.set(index)
+        self._show_runoff_day(index)
 
-    def _apply_runoff_day(self,year,target):
-        daily,normals=self.runoff_cache[year]; statuses={}
-        for sid in self.recent_ids:
-            value=daily.get((sid,target)); normal=normals.get((sid,target.strftime("%m-%d")))
-            status=self._status(value,normal) if value is not None else "unavailable"
-            statuses[sid]=(status,value,normal[0] if normal else None)
-        self.statuses.update(statuses); self._render_markers()
-        good=sum(1 for item in statuses.values() if item[0]!="unavailable")
-        self.runoff_message.configure(text=f"{good} of {len(self.recent_ids)} recent gages have valid comparisons for {target:%b %d, %Y}.")
+    def _change_runoff_year(self, _event):
+        self._runoff_slide(0)
+
+    def _show_runoff_day(self, index):
+        year = int(self.runoff_year.get())
+        target = date(year, 4, 1) + timedelta(days=index)
+        self.runoff_date.configure(text=f"{target:%B} {target.day} · Day {index + 1} of {RUNOFF_DAYS}")
+        ids = frozenset(self.recent_ids)
+        if not ids:
+            self._stop_runoff_playback()
+            self.runoff_message.configure(text="Recent gage data unavailable. Click Refresh to retry.")
+            return
+
+        key = (year, ids)
+        if self.runoff_key != key:
+            self.runoff_key = key
+            self.runoff_statuses = None
+            self._update_marker_colors()
+        if key in self.runoff_cache:
+            self._apply_runoff_day(key, target)
+            if index == RUNOFF_DAYS - 1:
+                self._stop_runoff_playback()
+            elif self.playing and self.runoff_timer is None:
+                self.runoff_timer = self.root.after(RUNOFF_STEP_MS, self._play_tick)
+            return
+        self.runoff_message.configure(text=f"Loading the {year} runoff season. The map shows current conditions while it loads.")
+        if key in self.runoff_loading:
+            return
+        self.runoff_loading.add(key)
+
+        def ready(data):
+            self.runoff_loading.discard(key)
+            self.runoff_cache[key] = data
+            if self.runoff_key == key:
+                self._show_runoff_day(round(self.runoff_index.get()))
+
+        def failed(error):
+            self.runoff_loading.discard(key)
+            if self.runoff_key == key:
+                self._stop_runoff_playback()
+                self.runoff_message.configure(text=f"Runoff data unavailable: {error}. Move the slider or press Play to retry.")
+
+        self._background(lambda: self._load_runoff_season(year, ids), ready, failed)
+
+    def _load_runoff_season(self, year, ids):
+        start, end = date(year, 4, 1), date(year, 6, 30)
+        params = urllib.parse.urlencode({"f": "json", "limit": 10000, "hydrologic_unit_code": "1601",
+            "parameter_code": "00060", "statistic_id": "00003", "datetime": f"{start}/{end}"})
+        observations = features_paged(f"{BASE}/daily/items?{params}")
+        normals = {}
+        ordered_ids = sorted(ids)
+        for offset in range(0, len(ordered_ids), 10):
+            url = self._statistics_url("observationNormals", ordered_ids[offset:offset + 10], start="04-01", end="06-30")
+            normals.update(self._runoff_normals(features_paged(url)))
+
+        readings = {}
+        for feature in observations:
+            properties = feature.get("properties") or {}
+            site_id = properties.get("monitoring_location_id")
+            if site_id not in ids:
+                continue
+            try:
+                day = date.fromisoformat(str(properties.get("time"))[:10])
+                value = float(properties.get("value"))
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(value) or not start <= day <= end:
+                continue
+            key = (site_id, day)
+            modified = properties.get("last_modified") or ""
+            if key not in readings or modified >= readings[key][1]:
+                readings[key] = (value, modified)
+        return {key: record[0] for key, record in readings.items()}, normals
+
+    def _apply_runoff_day(self, key, target):
+        _, ids = key
+        daily, normals = self.runoff_cache[key]
+        day_of_year = target.strftime("%m-%d")
+        statuses = {}
+        for site_id in ids:
+            value = daily.get((site_id, target))
+            normal = normals.get((site_id, day_of_year))
+            statuses[site_id] = (self._status(value, normal), value, normal[0] if normal else None)
+        self.runoff_statuses = statuses
+        self._update_marker_colors()
+        good = sum(status != "unavailable" for status, _, _ in statuses.values())
+        self.runoff_message.configure(text=f"{good} of {len(ids)} recent gages have valid comparisons for {target:%b %d, %Y}.")
 
     @staticmethod
     def _runoff_normals(features):
@@ -713,22 +802,40 @@ class BearRiverApp:
         return normals
 
     def _toggle_play(self):
-        self.playing=not self.playing
-        self.play_button.configure(text="❚❚ Pause" if self.playing else "▶ Play season")
-        if self.playing: self._play_tick()
+        if self.playing:
+            self._stop_runoff_playback()
+            return
+        index = round(self.runoff_index.get())
+        if index == RUNOFF_DAYS - 1:
+            index = 0
+            self.runoff_index.set(index)
+        self.playing = True
+        self.play_button.configure(text="❚❚ Pause")
+        self._show_runoff_day(index)
+
+    def _stop_runoff_playback(self):
+        self.playing = False
+        if self.runoff_timer is not None:
+            self.root.after_cancel(self.runoff_timer)
+            self.runoff_timer = None
+        self.play_button.configure(text="▶ Play season")
 
     def _play_tick(self):
-        if not self.playing: return
-        nxt=int(float(self.runoff_slider.get()))+1
-        if nxt>90:
-            self.playing=False; self.play_button.configure(text="▶ Play season"); return
-        self.runoff_slider.set(nxt)
-        self.root.after(550,self._play_tick)
+        self.runoff_timer = None
+        if not self.playing:
+            return
+        index = round(self.runoff_index.get()) + 1
+        self.runoff_index.set(index)
+        self._show_runoff_day(index)
 
     def _restore_status(self):
-        self.playing=False; self.play_button.configure(text="▶ Play season")
-        self._load_marker_statuses()
-        self.runoff_message.configure(text="Restoring current marker classifications…")
+        self._stop_runoff_playback()
+        self.runoff_key = None
+        self.runoff_statuses = None
+        self.runoff_index.set(0)
+        self.runoff_date.configure(text=f"April 1 · Day 1 of {RUNOFF_DAYS}")
+        self._update_marker_colors()
+        self.runoff_message.configure(text="Current marker classifications restored.")
 
     def _init_comparison(self):
         candidates=[g for g in self.gages if g.stream and g.area is not None]
