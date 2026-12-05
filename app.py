@@ -25,7 +25,7 @@ BASE = "https://api.waterdata.usgs.gov/ogcapi/v0/collections"
 STATS = "https://api.waterdata.usgs.gov/statistics/v0"
 BOUNDARY_URL = ("https://hydro.nationalmap.gov/arcgis/rest/services/wbd/MapServer/2/query?"
                 "where=huc4%3D%271601%27&outFields=huc4%2Cname&returnGeometry=true&f=geojson&outSR=4326")
-COLORS = {"below": "#6f4e78", "normal": "#3e7c5a", "above": "#b86d37", "unavailable": "#767b79"}
+COLORS = {"below": "#6f4e78", "normal": "#3e7c5a", "above": "#995223", "unavailable": "#767b79"}
 STREAM_NAMES = sorted([
     "LITTLE BEAR RIVER", "BLACKSMITH FORK", "SMITHS FORK", "BEAR RIVER", "CUB RIVER",
     "LOGAN RIVER", "THOMAS FORK", "SULPHUR CREEK", "MILL CREEK", "MINK CREEK",
@@ -95,8 +95,10 @@ class BearRiverApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("Bear River Expedition")
-        root.geometry("1440x960")
-        root.minsize(1050, 740)
+        width = min(1440, root.winfo_screenwidth() - 40)
+        height = min(960, root.winfo_screenheight() - 90)
+        root.geometry(f"{width}x{height}")
+        root.minsize(min(1050, width), min(600, height))
         root.configure(bg="#eef3ef")
         self.gages: list[Gage] = []
         self.recent_ids: set[str] = set()
@@ -127,17 +129,46 @@ class BearRiverApp:
         ttk.Button(header, text="Refresh", command=self._load_map_data).pack(side="right", padx=12)
         tk.Label(self.root, text="Explore current gages, compare historical flow, and replay spring runoff.", anchor="w", bg="#fff7e8", fg="#664c24", padx=14, pady=9).pack(fill="x", padx=20, pady=(12, 8))
 
-        main = tk.Frame(self.root, bg="#eef3ef")
-        main.pack(fill="both", expand=True, padx=20, pady=(0, 20))
+        body = tk.Frame(self.root, bg="#eef3ef")
+        body.pack(fill="both", expand=True, padx=(20, 10), pady=(0, 12))
+        self.content_view = tk.Canvas(body, bg="#eef3ef", highlightthickness=0, yscrollincrement=24)
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=self.content_view.yview)
+        self.content_view.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.content_view.pack(side="left", fill="both", expand=True)
+
+        main = tk.Frame(self.content_view, bg="#eef3ef")
+        content = self.content_view.create_window(0, 0, window=main, anchor="nw")
+
+        def resize_content(event):
+            self.content_view.itemconfigure(content, width=event.width)
+            main.rowconfigure(0, minsize=event.height)
+
+        self.content_view.bind("<Configure>", resize_content)
+        main.bind("<Configure>", lambda _event: self.content_view.configure(scrollregion=self.content_view.bbox(content)))
         main.columnconfigure(0, weight=0, minsize=220)
         main.columnconfigure(1, weight=1, minsize=420)
         main.columnconfigure(2, weight=0, minsize=300)
-        main.rowconfigure(0, weight=1, minsize=360)
-        main.rowconfigure(1, weight=0, minsize=310)
         self._build_controls(main)
         self._build_map(main)
         self._build_details(main)
         self._build_charts(main)
+        for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.root.bind(event, self._scroll_content, add="+")
+
+    def _scroll_content(self, event):
+        widget = event.widget
+        while widget is not None and widget is not self.content_view:
+            if widget is self.map or isinstance(widget, ttk.Combobox):
+                return
+            widget = widget.master
+        if widget is not self.content_view:
+            return
+        if event.num == 4 or event.delta > 0:
+            self.content_view.yview_scroll(-3, "units")
+        elif event.num == 5 or event.delta < 0:
+            self.content_view.yview_scroll(3, "units")
+        return "break"
 
     def _card(self, parent, col, row=0, colspan=1):
         frame = tk.Frame(parent, bg="white", highlightbackground="#d7e2dc", highlightthickness=1, padx=15, pady=14)
@@ -162,7 +193,7 @@ class BearRiverApp:
         for label, color in [("Well below normal", COLORS["below"]), ("Normal", COLORS["normal"]), ("Well above normal", COLORS["above"]), ("Unavailable", COLORS["unavailable"])]:
             row = tk.Frame(card, bg="white"); row.pack(fill="x", pady=4)
             tk.Label(row, text="●", fg=color, bg="white", font=("Segoe UI", 13)).pack(side="left")
-            tk.Label(row, text=label, fg="#4e6561", bg="white", font=("Segoe UI", 9)).pack(side="left", padx=7)
+            tk.Label(row, text=label, fg="#173633", bg="white", font=("Segoe UI", 11, "bold")).pack(side="left", padx=7)
         self.map_count = tk.Label(card, text="0 sites", bg="white", fg="#667b77", wraplength=180)
         self.map_count.pack(anchor="w", pady=(18, 0))
 
