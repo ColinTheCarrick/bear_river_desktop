@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -21,13 +25,16 @@ except ImportError:  # A clear fallback is shown when the optional map package i
     TkinterMapView = None
 
 
-BASE = "https://api.waterdata.usgs.gov/ogcapi/v0/collections"
-STATS = "https://api.waterdata.usgs.gov/statistics/v0"
+USGS_API_HOST = "api.waterdata.usgs.gov"
+BASE = f"https://{USGS_API_HOST}/ogcapi/v0/collections"
+STATS = f"https://{USGS_API_HOST}/statistics/v0"
 BOUNDARY_URL = ("https://hydro.nationalmap.gov/arcgis/rest/services/wbd/MapServer/2/query?"
                 "where=huc4%3D%271601%27&outFields=huc4%2Cname&returnGeometry=true&f=geojson&outSR=4326")
 COLORS = {"below": "#6f4e78", "normal": "#3e7c5a", "above": "#995223", "unavailable": "#767b79"}
 RUNOFF_DAYS = 91
 RUNOFF_STEP_MS = 550
+_usgs_rate_limit_lock = threading.Lock()
+_usgs_retry_at = 0.0
 STREAM_NAMES = sorted([
     "LITTLE BEAR RIVER", "BLACKSMITH FORK", "SMITHS FORK", "BEAR RIVER", "CUB RIVER",
     "LOGAN RIVER", "THOMAS FORK", "SULPHUR CREEK", "MILL CREEK", "MINK CREEK",
@@ -59,10 +66,58 @@ REFERENCE_GAGES = (
 )
 
 
+class UsgsRateLimited(OSError):
+    def __init__(self, retry_at):
+        self.retry_at = retry_at
+        super().__init__("USGS request limit reached")
+
+    def __str__(self):
+        delay = self.retry_at - time.monotonic()
+        if delay <= 0:
+            return "USGS request limit reached. You can retry now"
+        local_retry = datetime.now().astimezone() + timedelta(seconds=math.ceil(delay))
+        return f"USGS request limit reached. Retry after {local_retry:%I:%M:%S %p %Z}"
+
+
+def _usgs_rate_limit():
+    with _usgs_rate_limit_lock:
+        if _usgs_retry_at > time.monotonic():
+            return UsgsRateLimited(_usgs_retry_at)
+    return None
+
+
+def _remember_usgs_rate_limit(retry_after):
+    global _usgs_retry_at
+    try:
+        seconds = int(retry_after)
+    except (TypeError, ValueError):
+        try:
+            seconds = (parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds()
+        except (TypeError, ValueError):
+            seconds = 60
+    with _usgs_rate_limit_lock:
+        _usgs_retry_at = max(_usgs_retry_at, time.monotonic() + max(1, seconds))
+        return UsgsRateLimited(_usgs_retry_at)
+
+
 def request_json(url: str, timeout: int = 35) -> dict:
+    parsed = urllib.parse.urlsplit(url)
+    is_usgs_api = parsed.scheme == "https" and parsed.hostname == USGS_API_HOST and parsed.port in (None, 443)
     request = urllib.request.Request(url, headers={"Accept": "application/geo+json, application/json", "User-Agent": "BearRiverExpedition/1.0"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+    if is_usgs_api:
+        if rate_limit := _usgs_rate_limit():
+            raise rate_limit
+        if api_key := os.environ.get("USGS_API_KEY", "").strip():
+            request.add_unredirected_header("X-Api-Key", api_key)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        if is_usgs_api and error.code == 429:
+            rate_limit = _remember_usgs_rate_limit(error.headers.get("Retry-After"))
+            error.close()
+            raise rate_limit from None
+        raise
 
 
 def features_paged(url: str) -> list[dict]:
@@ -121,6 +176,7 @@ class BearRiverApp:
         self.selected: Gage | None = None
         self.markers = {}
         self.has_live_gages = False
+        self.map_refreshing = False
         self.filter_mode = tk.StringVar(value="Recent")
         self.range_mode = tk.StringVar(value="Past year")
         self.selected_year = tk.StringVar()
@@ -306,9 +362,18 @@ class BearRiverApp:
         threading.Thread(target=runner, daemon=True).start()
 
     def _show_error(self, error):
-        self.map_error.set(f"Data unavailable: {error}. Use Refresh to retry.")
+        if isinstance(error, UsgsRateLimited):
+            self.map_error.set(f"{error}.")
+        else:
+            self.map_error.set(f"Data unavailable: {error}. Use Refresh to retry.")
 
     def _load_map_data(self):
+        if self.map_refreshing:
+            return
+        if self.gages and (rate_limit := _usgs_rate_limit()):
+            self.map_error.set(f"{rate_limit}. Keeping the gages already on the map.")
+            return
+        self.map_refreshing = True
         self.map_error.set("Loading basin boundary and stream sites…")
 
         def load_gages():
@@ -363,6 +428,7 @@ class BearRiverApp:
             return layers
 
         def ready(layers):
+            self.map_refreshing = False
             messages = []
             if "gages" in layers:
                 self.gages = layers["gages"]
@@ -393,13 +459,22 @@ class BearRiverApp:
             preferred = next((g for g in visible if g.id == previous_id), visible[0])
             self._render_markers()
             self._init_comparison()
+            if rate_limit := _usgs_rate_limit():
+                messages.append(f"{rate_limit}.")
+            elif messages:
+                messages.append("Click Refresh to retry.")
             if messages:
-                self.map_error.set(" ".join([*messages, "Click Refresh to retry."]))
+                self.map_error.set(" ".join(messages))
             else:
                 self.map_error.set(f"Loaded {len(self.gages)} Bear River stream sites.")
             self._select_gage(preferred)
             self._load_marker_statuses()
-        self._background(load, ready, self._show_error)
+
+        def failed(error):
+            self.map_refreshing = False
+            self._show_error(error)
+
+        self._background(load, ready, failed)
 
     def _draw_boundary(self, geojson):
         if not self.map: return
@@ -689,7 +764,13 @@ class BearRiverApp:
                 status=self._status(entry[0] if entry else None,normal)
                 self.statuses[sid]=(status,entry[0] if entry else None,normal[0] if normal else None)
             self._update_marker_colors()
-        self._background(load, ready, lambda exc: self.map_error.set(f"Marker classifications unavailable: {exc}"))
+        def failed(error):
+            if isinstance(error, UsgsRateLimited):
+                self.map_error.set(f"Marker classifications unavailable. {error}.")
+            else:
+                self.map_error.set(f"Marker classifications unavailable: {error}")
+
+        self._background(load, ready, failed)
 
     def _runoff_slide(self, value):
         self._stop_runoff_playback()
@@ -737,7 +818,10 @@ class BearRiverApp:
             self.runoff_loading.discard(key)
             if self.runoff_key == key:
                 self._stop_runoff_playback()
-                self.runoff_message.configure(text=f"Runoff data unavailable: {error}. Move the slider or press Play to retry.")
+                message = f"Runoff data unavailable. {error}."
+                if not isinstance(error, UsgsRateLimited):
+                    message += " Move the slider or press Play to retry."
+                self.runoff_message.configure(text=message)
 
         self._background(lambda: self._load_runoff_season(year, ids), ready, failed)
 
