@@ -94,6 +94,7 @@ class BearRiverApp:
         self.runoff_cache = {}
         self.daily_cache = {}
         self.selected: Gage | None = None
+        self.markers = {}
         self.filter_mode = tk.StringVar(value="Recent")
         self.range_mode = tk.StringVar(value="Past year")
         self.selected_year = tk.StringVar()
@@ -318,10 +319,13 @@ class BearRiverApp:
         self.map_count.configure(text=f"{len(visible):,} sites shown")
         if not self.map: return
         self.map.delete_all_marker()
+        self.markers.clear()
+        selected_id = self.selected.id if self.selected else None
         for gage in visible:
             status = self.statuses.get(gage.id, ("unavailable", None, None))[0]
             color = COLORS[status] if gage.id in self.recent_ids else COLORS["unavailable"]
-            marker = self.map.set_marker(gage.lat, gage.lon, text=gage.number, marker_color_circle=color,
+            self.markers[gage.id] = self.map.set_marker(
+                gage.lat, gage.lon, text=gage.number if gage.id == selected_id else None, marker_color_circle=color,
                 marker_color_outside="#ffffff", command=lambda _m, g=gage: self._select_gage(g))
 
     def _on_gage_combo(self, _event=None):
@@ -330,13 +334,19 @@ class BearRiverApp:
         if match: self._select_gage(match)
 
     def _select_gage(self, gage: Gage):
+        previous = self.selected
         self.selected = gage
         self.gage_name.configure(text=gage.name)
         self.gage_number.configure(text=f"USGS {gage.number}")
         self.area_label.configure(text=f"Drainage area: {gage.area:,.0f} sq mi" if gage.area is not None else "Drainage area: Not reported")
         self.selected_url = f"https://waterdata.usgs.gov/monitoring-location/{urllib.parse.quote(gage.id, safe='')}"
         if self.gage_combo: self.gage_combo.set(f"{gage.number} — {gage.name}")
-        if self.map: self.map.set_position(gage.lat, gage.lon)
+        if self.map:
+            if previous and previous.id != gage.id and previous.id in self.markers:
+                self.markers[previous.id].set_text("")
+            if gage.id in self.markers:
+                self.markers[gage.id].set_text(gage.number)
+            self.map.set_position(gage.lat, gage.lon)
         status = self.statuses.get(gage.id, ("unavailable", None, None))
         self._show_status(gage, status)
         self.flow_value.configure(text="Loading…")
