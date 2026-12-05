@@ -11,6 +11,7 @@ import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -116,11 +117,10 @@ class BearRiverApp:
         header = tk.Frame(self.root, bg="#163f3b", height=82)
         header.pack(fill="x")
         header.pack_propagate(False)
-        logo = tk.Canvas(header, width=54, height=54, bg="#f4ead5", highlightthickness=0)
-        logo.create_oval(5, 5, 49, 49, fill="#d1a766", outline="")
-        logo.create_arc(6, 14, 48, 50, start=190, extent=155, style="arc", width=5, outline="#2f7774")
-        logo.create_text(27, 22, text="↝", fill="#195652", font=("Segoe UI", 22, "bold"))
-        logo.pack(side="left", padx=(24, 12), pady=13)
+        logo_file = Path(__file__).with_name("river-logo.png")
+        self.logo_image = tk.PhotoImage(master=header, file=str(logo_file))
+        logo = tk.Label(header, image=self.logo_image, bg="#163f3b", borderwidth=0, highlightthickness=0, padx=0, pady=0)
+        logo.pack(side="left", padx=(24, 12), pady=15)
         tk.Label(header, text="Bear River Expedition\nUSGS STREAMFLOW EXPLORER", justify="left", bg="#163f3b", fg="#f8fbf9", font=("Segoe UI", 17, "bold")).pack(side="left")
         self.refresh_label = tk.Label(header, text="Loading USGS data…", bg="#163f3b", fg="#dce9e7", font=("Segoe UI", 10))
         self.refresh_label.pack(side="right", padx=24)
