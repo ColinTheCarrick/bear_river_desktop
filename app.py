@@ -19,6 +19,10 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from matplotlib import dates as mdates
+
+from hydrograph import Hydrograph
+
 try:
     from tkintermapview import TkinterMapView
 except ImportError:  # A clear fallback is shown when the optional map package is absent.
@@ -135,13 +139,14 @@ def features_paged(url: str) -> list[dict]:
     return items
 
 
-def day_values(features: list[dict]) -> dict[date, tuple[float, str]]:
+def day_values(features: list[dict], date_range: tuple[date, date]) -> dict[date, tuple[float, str]]:
     values = {}
+    start, end = date_range
     for feature in features:
         p = feature.get("properties", {})
         try:
             when, value = date.fromisoformat(str(p.get("time", ""))[:10]), float(p.get("value"))
-            if math.isfinite(value):
+            if math.isfinite(value) and start <= when <= end:
                 values[when] = (value, str(p.get("approval_status", "")))
         except (ValueError, TypeError):
             continue
@@ -314,10 +319,14 @@ class BearRiverApp:
         self.start_entry = ttk.Entry(controls, width=12); self.start_entry.pack(side="left", padx=(8, 3)); self.start_entry.insert(0, "YYYY-MM-DD")
         self.end_entry = ttk.Entry(controls, width=12); self.end_entry.pack(side="left", padx=3); self.end_entry.insert(0, "YYYY-MM-DD")
         ttk.Button(controls, text="Apply", command=self._apply_range).pack(side="left", padx=3)
-        self.chart_info = tk.Label(hydro, text="Select a gage to load daily flows.", bg="white", fg="#667b77", anchor="w"); self.chart_info.pack(fill="x")
-        self.chart = tk.Canvas(hydro, bg="white", height=195, highlightthickness=0)
-        self.chart.pack(fill="both", expand=True, pady=(6, 0)); self.chart.bind("<Configure>", lambda _e: self._draw_chart())
-        self.chart.bind("<Motion>", self._chart_hover)
+        self.chart_summary = "Select a gage to load daily flows."
+        self.chart_info = tk.Label(hydro, text=self.chart_summary, bg="white", fg="#667b77", anchor="w")
+        self.chart_info.pack(fill="x")
+        self.chart = Hydrograph(hydro, height=3.0)
+        self.chart.pack(fill="both", expand=True, pady=(6, 0))
+        self.chart.show_message("Select a gage")
+        self.chart.canvas.mpl_connect("motion_notify_event", self._chart_hover)
+        self.chart.canvas.mpl_connect("figure_leave_event", lambda _event: self.chart_info.configure(text=self.chart_summary))
         self._heading(tools, "Spring runoff & comparison")
         row = tk.Frame(tools, bg="white"); row.pack(fill="x", pady=(8, 2))
         tk.Label(row, text="Season year", bg="white", fg="#4e6561").pack(side="left")
@@ -339,7 +348,9 @@ class BearRiverApp:
         ttk.Button(btnrow, text="Compare hydrographs", command=self._load_comparison).pack(side="left")
         ttk.Button(btnrow, text="Retry availability", command=self._check_candidates).pack(side="left", padx=6)
         self.compare_info = tk.Label(tools, text="Pairs are matched by stream name and drainage area.", bg="white", fg="#667b77", anchor="w", wraplength=430); self.compare_info.pack(fill="x")
-        self.compare_chart = tk.Canvas(tools, bg="white", height=105, highlightthickness=0); self.compare_chart.pack(fill="x", pady=(5, 0))
+        self.compare_chart = Hydrograph(tools, height=2.5)
+        self.compare_chart.pack(fill="x", pady=(5, 0))
+        self.compare_chart.show_message("Select two gages to compare")
         self.peak_label = tk.Label(tools, text="Peak timing: choose a pair.", bg="#f2f6f3", fg="#4e6561", anchor="w", justify="left", wraplength=430, padx=8, pady=6); self.peak_label.pack(fill="x")
         self.runoff_year.set(str(date.today().year - 1)); self.runoff_combo["values"] = [str(y) for y in range(date.today().year - 1, date.today().year - 10, -1)]
         self.runoff_combo.bind("<<ComboboxSelected>>", self._change_runoff_year)
@@ -349,8 +360,12 @@ class BearRiverApp:
         self.start_entry.delete(0,"end"); self.start_entry.insert(0,past.isoformat())
         self.end_entry.delete(0,"end"); self.end_entry.insert(0,today.isoformat())
         self._range_changed()
+        self.active_range = self._range()
         self.daily: dict[date, tuple[float, str]] = {}
-        self.compare_data = None
+        self.gage_data_request = None
+        self.comparison_request = None
+        self.availability_request = None
+        self.compare_candidates = []
 
     def _background(self, work, done, error=None):
         def runner():
@@ -580,25 +595,37 @@ class BearRiverApp:
         self.end_entry.configure(state="normal" if is_custom else "disabled")
 
     def _apply_range(self):
-        try: start, end = self._range()
+        try: self.active_range = self._range()
         except ValueError as exc:
             messagebox.showerror("Invalid date range", str(exc)); return
         if self.selected: self._load_gage_data(self.selected)
-        self._mark_compare_stale()
         self._check_candidates()
 
     def _load_gage_data(self, gage):
-        start, end = self._range()
-        self.chart_info.configure(text=f"Loading {start:%b %d, %Y} – {end:%b %d, %Y} · CFS")
+        date_range = self.active_range
+        start, end = date_range
+        request = self.gage_data_request = object()
+        self.daily = {}
+        self.chart_summary = f"Loading {start:%b %d, %Y} – {end:%b %d, %Y} · CFS"
+        self.chart_info.configure(text=self.chart_summary)
+        self.chart.show_message("Loading daily flows…")
+
         def load():
             features = features_paged(daily_url(gage.id, start, end))
             latest_params = urllib.parse.urlencode({"f": "json", "limit": 100, "monitoring_location_id": gage.id, "parameter_code": "00060"})
             latest_features = features_paged(f"{BASE}/latest-continuous/items?{latest_params}")
-            return day_values(features), latest_features
+            return day_values(features, date_range), latest_features
+
         def ready(result):
-            if self.selected != gage: return
+            if self.gage_data_request is not request:
+                return
             self.daily, latest_features = result
-            self._draw_chart()
+            self.chart_summary = f"{len(self.daily):,} valid days · missing values remain gaps · CFS"
+            self.chart_info.configure(text=self.chart_summary)
+            if self.daily:
+                self.chart.plot(f"USGS {gage.number} · Daily discharge", date_range, [(gage.number, "#2f7774", self.daily)])
+            else:
+                self.chart.show_message("No daily flow in this period")
             valid = []
             for f in latest_features:
                 p = f.get("properties", {})
@@ -617,55 +644,29 @@ class BearRiverApp:
                 self.flow_value.configure(text="No valid reading")
                 self.flow_time.configure(text="USGS returned no valid latest flow; no stale value is shown.")
                 self.approval_label.configure(text="Approval: —")
-        self._background(load, ready, lambda exc: self._gage_error(gage, exc))
 
-    def _gage_error(self, gage, exc):
-        if self.selected == gage:
+        def failed(error):
+            if self.gage_data_request is not request:
+                return
             self.flow_value.configure(text="Data unavailable")
-            self.flow_time.configure(text=f"Could not load gage data: {exc}")
-            self.chart_info.configure(text="Daily flow unavailable. Change the range or retry by selecting this gage again.")
+            self.flow_time.configure(text=f"Could not load gage data: {error}")
+            self.chart_summary = "Daily flow unavailable. Click Apply to retry."
+            self.chart_info.configure(text=self.chart_summary)
+            self.chart.show_message("Daily flow unavailable")
 
-    def _draw_chart(self):
-        canvas = self.chart; canvas.delete("all")
-        w, h = max(canvas.winfo_width(), 300), max(canvas.winfo_height(), 160)
-        left, right, top, bottom = 48, 12, 10, 24
-        vals = sorted(self.daily.items())
-        self.chart_info.configure(text=f"{len(vals):,} valid days · missing values remain gaps · CFS")
-        if not vals:
-            canvas.create_text(w/2, h/2, text="No daily flow in this period", fill="#667b77"); return
-        max_flow = max(v for _, (v, _) in vals) or 1
-        days = (self._range()[1] - self._range()[0]).days or 1
-        start = self._range()[0]
-        def xy(day, value):
-            x = left + (day-start).days / days * (w-left-right)
-            y = top + (h-top-bottom) * (1-value/max_flow)
-            return x, y
-        for i in range(5):
-            y = top + (h-top-bottom)*i/4
-            canvas.create_line(left, y, w-right, y, fill="#dce5e0")
-            canvas.create_text(left-5, y, text=f"{max_flow*(4-i)/4:,.3g}", anchor="e", fill="#72857f", font=("Segoe UI", 8))
-        # Draw contiguous calendar-day segments so missing observations create visible gaps.
-        segment = []
-        for day, (value, _approval) in vals:
-            if segment and (day-segment[-1][0]).days > 1:
-                self._draw_segment(canvas, segment, xy); segment=[]
-            segment.append((day, value))
-        if segment: self._draw_segment(canvas, segment, xy)
-        canvas.create_text(left, h-8, text=start.strftime("%b %d"), anchor="w", fill="#72857f", font=("Segoe UI", 8))
-        canvas.create_text(w-right, h-8, text=self._range()[1].strftime("%b %d"), anchor="e", fill="#72857f", font=("Segoe UI", 8))
-
-    @staticmethod
-    def _draw_segment(canvas, segment, xy):
-        points = [coordinate for day, value in segment for coordinate in xy(day, value)]
-        if len(points) >= 4: canvas.create_line(*points, fill="#2f7774", width=2, smooth=True)
-        elif len(points) == 2: canvas.create_oval(points[0]-2, points[1]-2, points[0]+2, points[1]+2, fill="#2f7774", outline="")
+        self._background(load, ready, failed)
 
     def _chart_hover(self, event):
-        if not self.daily: return
-        start, end = self._range(); days = max((end-start).days, 1)
-        xdate = start + timedelta(days=max(0, min(days, int((event.x-48)/max(self.chart.winfo_width()-60, 1)*days))))
-        item = self.daily.get(xdate)
-        self.chart_info.configure(text=f"{xdate:%b %d, %Y}: {item[0]:,.4g} CFS" if item else f"{xdate:%b %d, %Y}: No daily value")
+        text = self.chart_summary
+        if self.daily and event.inaxes is self.chart.axes and event.xdata is not None:
+            start, end = self.active_range
+            day_number = round(event.xdata)
+            if mdates.date2num(start) <= day_number <= mdates.date2num(end):
+                day = mdates.num2date(day_number, tz=timezone.utc).date()
+                observation = self.daily.get(day)
+                value = f"{observation[0]:,.4g} CFS" if observation is not None else "No daily value"
+                text = f"{day:%b %d, %Y}: {value}"
+        self.chart_info.configure(text=text)
 
     def _load_annual(self, gage):
         params = urllib.parse.urlencode({"monitoring_location_id": gage.id, "parameter_code": "00060", "computation_type": "arithmetic_mean", "interval_type": "CY", "page_size": 10})
@@ -936,63 +937,94 @@ class BearRiverApp:
         return next((g for g in candidates if label==f"{g.number} — {g.name}"),None)
 
     def _check_candidates(self, _event=None, preferred=None):
-        upstream=self._selected_from_combo(self.upstream_combo,self.compare_candidates)
-        if not upstream: return
-        downstream=[g for g in self.gages if g.id!=upstream.id and g.stream==upstream.stream and g.area is not None and upstream.area is not None and g.area>upstream.area]
-        downstream.sort(key=lambda g:g.area or 0)
-        start,end=self._range()
+        self._mark_compare_stale()
+        request = self.availability_request = object()
+        self.downstream_combo.set("")
+        self.downstream_combo["values"] = ()
+        upstream = self._selected_from_combo(self.upstream_combo, self.compare_candidates)
+        if not upstream:
+            return
+        downstream = [g for g in self.gages if g.stream == upstream.stream and g.area is not None and g.area > upstream.area]
+        downstream.sort(key=lambda g: g.area)
+        date_range = self.active_range
+        start, end = date_range
         self.compare_info.configure(text="Checking matching daily-flow dates…")
+
         def load():
-            upper=day_values(features_paged(daily_url(upstream.id,start,end)))
-            matches=[]
+            upper = day_values(features_paged(daily_url(upstream.id, start, end)), date_range)
+            matches = []
             for g in downstream:
-                values=day_values(features_paged(daily_url(g.id,start,end)))
-                if upper.keys() & values.keys(): matches.append(g)
-            return upper,matches
-        def ready(result):
-            upper,matches=result
-            self.downstream_combo["values"]=[f"{g.number} — {g.name}" for g in matches]
-            desired=preferred or (matches[0] if matches else None)
-            if desired and desired in matches: self.downstream_combo.set(f"{desired.number} — {desired.name}")
+                values = day_values(features_paged(daily_url(g.id, start, end)), date_range)
+                if upper.keys() & values.keys():
+                    matches.append(g)
+            return matches
+
+        def ready(matches):
+            if self.availability_request is not request:
+                return
+            self.downstream_combo["values"] = [f"{g.number} — {g.name}" for g in matches]
+            if matches:
+                desired = preferred if preferred in matches else matches[0]
+                self.downstream_combo.set(f"{desired.number} — {desired.name}")
             self.compare_info.configure(text=(f"{len(matches)} downstream gage(s) share at least one valid date. Order estimated from drainage area." if matches else "No downstream gage shares a valid daily-flow date in this range."))
-        self._background(load,ready,lambda exc:self.compare_info.configure(text=f"Availability unavailable: {exc}. Retry availability."))
+
+        def failed(error):
+            if self.availability_request is request:
+                self.compare_info.configure(text=f"Availability unavailable: {error}. Retry availability.")
+
+        self._background(load, ready, failed)
 
     def _mark_compare_stale(self):
-        self.compare_data=None; self.compare_chart.delete("all")
-        self.peak_label.configure(text="Peak timing: reload the comparison for the selected range.")
+        self.comparison_request = None
+        self.compare_chart.show_message("Select two gages to compare")
+        self.peak_label.configure(text="Peak timing: choose a pair and click Compare hydrographs.")
 
     def _load_comparison(self):
-        upstream=self._selected_from_combo(self.upstream_combo,self.compare_candidates)
-        downstream=self._selected_from_combo(self.downstream_combo,self.gages)
-        if not upstream or not downstream: return
-        start,end=self._range()
+        upstream = self._selected_from_combo(self.upstream_combo, self.compare_candidates)
+        downstream = self._selected_from_combo(self.downstream_combo, self.gages)
+        if not upstream or not downstream:
+            return
+        request = self.comparison_request = object()
+        date_range = self.active_range
+        start, end = date_range
+        self.compare_chart.show_message("Loading comparison…")
         self.compare_info.configure(text="Loading aligned daily hydrographs…")
-        def load():
-            u=day_values(features_paged(daily_url(upstream.id,start,end)))
-            d=day_values(features_paged(daily_url(downstream.id,start,end)))
-            return u,d
-        def ready(data):
-            self.compare_data=data; self._draw_comparison()
-            u,d=data; pu=max(u.items(),key=lambda pair:pair[1][0]) if u else None; pd=max(d.items(),key=lambda pair:pair[1][0]) if d else None
-            if not pu or not pd: summary="Insufficient overlapping peak data."
-            else:
-                elapsed=(pd[0]-pu[0]).days
-                summary=(f"Peak timing: {elapsed} whole day(s) downstream." if elapsed>=0 else f"Downstream maximum came {-elapsed} day(s) before upstream; narrow the range to one runoff event.")
-            self.peak_label.configure(text=summary)
-            self.compare_info.configure(text=f"{upstream.stream.title()} · {start} – {end} · shared CFS scale. Verify river order on the map.")
-        self._background(load,ready,lambda exc:self.compare_info.configure(text=f"Comparison data unavailable: {exc}. No missing values were treated as zero."))
+        self.peak_label.configure(text="Peak timing: loading…")
 
-    def _draw_comparison(self):
-        canvas=self.compare_chart; canvas.delete("all")
-        if not self.compare_data:return
-        u,d=self.compare_data; w=max(canvas.winfo_width(),300); h=max(canvas.winfo_height(),90); allv=[v for values in (u,d) for v,_ in values.values()]
-        if not allv: return
-        maxv=max(allv) or 1; start,end=self._range(); days=max((end-start).days,1)
-        for values,color in ((u,"#2f7774"),(d,"#b86d37")):
-            points=[]
-            for day,(value,_approval) in sorted(values.items()):
-                x=4+(day-start).days/days*(w-8); y=4+(h-8)*(1-value/maxv); points.extend((x,y))
-            if len(points)>=4: canvas.create_line(*points,fill=color,width=2,smooth=True)
+        def load():
+            return tuple(day_values(features_paged(daily_url(gage.id, start, end)), date_range)
+                         for gage in (upstream, downstream))
+
+        def ready(data):
+            if self.comparison_request is not request:
+                return
+            upper, lower = data
+            if not upper.keys() & lower.keys():
+                self.compare_chart.show_message("No shared daily-flow dates")
+                self.compare_info.configure(text="Choose another pair or date range, or retry availability.")
+                self.peak_label.configure(text="Insufficient overlapping peak data.")
+                return
+            self.compare_chart.plot("Upstream and downstream discharge", date_range, [
+                (f"Upstream · {upstream.number}", "#2f7774", upper),
+                (f"Downstream · {downstream.number}", "#995223", lower),
+            ])
+            upper_peak = max(upper, key=lambda day: upper[day][0])
+            lower_peak = max(lower, key=lambda day: lower[day][0])
+            elapsed = (lower_peak - upper_peak).days
+            if elapsed >= 0:
+                summary = f"Peak timing: {elapsed} whole day(s) downstream."
+            else:
+                summary = f"Downstream maximum came {-elapsed} day(s) before upstream. Narrow the range to one runoff event."
+            self.peak_label.configure(text=f"{summary}\nUpstream peak: {upper_peak:%b %d, %Y} · Downstream peak: {lower_peak:%b %d, %Y}")
+            self.compare_info.configure(text=f"{upstream.stream.title()} · {start} – {end} · shared CFS scale. Verify river order on the map.")
+
+        def failed(error):
+            if self.comparison_request is request:
+                self.compare_chart.show_message("Comparison data unavailable")
+                self.compare_info.configure(text=f"{error}. Click Compare hydrographs to retry.")
+                self.peak_label.configure(text="Peak timing unavailable.")
+
+        self._background(load, ready, failed)
 
 
 def main():

@@ -1,1 +1,2 @@
 tkintermapview>=1.29
+matplotlib>=3.8

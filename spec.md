@@ -6,6 +6,7 @@ This is a Python desktop application built with Tkinter for exploring and compar
 ## Inputs
 - A filter to show gages that have reported flow recently, historical gages, or both. Show recently reporting gages by default; let users turn on historical gages.
 - A slider date range for a hydrograph, such as the past year or a custom range. Add a year selector using a selected calandar year, but the current year is not included.
+- Each hydrograph has an embedded Matplotlib navigation toolbar. Use it to pan, zoom, return to the full view with Home, and save the plotted figure as an image.
 - A drop down list of the gages for the user to select one or more gages to compare.
 - A playback slider to replay daily flows through the spring runoff season.
 - Let the user select two gages on the same river for an upstream/downstream hydrograph comparison.
@@ -32,10 +33,10 @@ This is a Python desktop application built with Tkinter for exploring and compar
 - A desktop map view showing the Bear River basin boundary (USGS Watershed Boundary Dataset HUC 1601) and markers for gages. Load gage locations from the [USGS Water Data API](https://api.waterdata.usgs.gov/docs/ogcapi/) when the application opens. The basin includes more than 300 stream sites; show the roughly two dozen gages that have reported flow recently by default, with a control to show historical gages.
 - Clicking a gage shows its name, site number, drainage area, most recent flow in CFS, the date and time the reading was observed, whether it is provisional, and a link to its USGS page.
 - Show when the app last refreshed data.
-- The gage detail view includes a hydrograph of daily flow for the past year.
+- The gage detail view includes an embedded Matplotlib hydrograph of daily mean flow in CFS. It defaults to the past year and uses the date range applied by the user.
 - Color each gage marker by how its latest available daily mean flow compares with the historical median for that calendar date: well below normal, normal, or well above normal. Provide a legend, and indicate when status is unavailable.
 - Provide a slider that steps through daily flows across the spring runoff season and updates the map to replay how flows change over the season.
-- For two selected gages on the same river, show their upstream and downstream hydrographs together on a shared time axis and indicate the time between their corresponding peaks as the flood wave travels downstream.
+- For two selected gages on the same river, show their upstream and downstream hydrographs in one embedded Matplotlib plot on shared date and CFS axes. Identify both gages in the legend, show missing days as gaps, and report both peak dates and the time between them.
 - If coverage is below 300 valid days, display "Insufficient data."
 ## Look and feel
 Use clear, accessible marker colors for flow status that fit the cool earth-tone palette and remain easy to distinguish.
@@ -48,6 +49,7 @@ Clean and professional, like a commercial engineering desktop app, with white ca
   - Gage 10102250 - 5,193 square miles
 - Part 2 - Mean annual flow: For gage 10011500, calculate the mean of the valid daily mean flows from January 1 through December 31, 2025. Confirm coverage meets the app's 300-day minimum. The reference value is 141.1268493 CFS, so the app should display 141 CFS when rounded to three significant figures.
 - Part 3 - New map and comparison features: Confirm marker categories match the same-date historical median calculation, the spring runoff slider updates flows in date order, and a same-river upstream/downstream pair displays aligned hydrographs with the correct time between peaks.
+- Part 4 - Hydrograph controls: In both plots, zoom in, pan, and use Home to restore the full date range. Save each figure as a PNG and confirm it contains labeled axes and the expected series. Check that a missing day creates a gap and a day with zero flow appears at zero CFS.
 ## Out of scope
 - Flow forecasts and operational alerts.
 - Gages outside the bear river basin.
