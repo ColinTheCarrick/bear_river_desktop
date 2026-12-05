@@ -1,0 +1,16 @@
+# Bear River Expedition
+
+Tkinter desktop app for exploring USGS stream gages in the Bear River basin.
+
+## Run
+
+Use Python 3.10 or newer with Tk installed. Install the map dependency, then launch:
+
+```powershell
+python -m pip install -r requirements.txt
+python app.py
+```
+
+The app downloads basin sites, flow observations, and watershed geometry from USGS when it opens. The map uses OpenStreetMap tiles. An internet connection is required for live data and map tiles.
+
+Select a gage from the map or list to view current flow, annual statistics, and a daily hydrograph. The lower panel provides custom date ranges, runoff playback, and same-river comparisons. A downstream pair is eligible only when it shares a valid daily observation date with the selected upstream gage in the current range.
