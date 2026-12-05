@@ -8,6 +8,7 @@ import threading
 import urllib.parse
 import urllib.request
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import tkinter as tk
@@ -45,6 +46,14 @@ class Gage:
     def stream(self):
         name = self.name.upper()
         return next((stream for stream in STREAM_NAMES if stream in name), "")
+
+
+# Locations and drainage areas from the USGS monitoring-location pages for these sites.
+REFERENCE_GAGES = (
+    Gage("USGS-10011500", "10011500", "BEAR RIVER NEAR UTAH-WYOMING STATE LINE", 40.965208, -110.853539, 172, {}),
+    Gage("USGS-10092700", "10092700", "BEAR RIVER AT IDAHO-UTAH STATE LINE", 42.012981, -111.921340, 4884, {}),
+    Gage("USGS-10102250", "10102250", "BEAR RIVER NEAR SMITHFIELD, UT", 41.840008, -111.881586, 5193, {}),
+)
 
 
 def request_json(url: str, timeout: int = 35) -> dict:
@@ -95,6 +104,7 @@ class BearRiverApp:
         self.daily_cache = {}
         self.selected: Gage | None = None
         self.markers = {}
+        self.has_live_gages = False
         self.filter_mode = tk.StringVar(value="Recent")
         self.range_mode = tk.StringVar(value="Past year")
         self.selected_year = tk.StringVar()
@@ -255,42 +265,98 @@ class BearRiverApp:
 
     def _load_map_data(self):
         self.map_error.set("Loading basin boundary and stream sites…")
-        def load():
+
+        def load_gages():
             params = urllib.parse.urlencode({"f": "json", "limit": 10000, "hydrologic_unit_code": "1601", "site_type_code": "ST"})
             sites = features_paged(f"{BASE}/monitoring-locations/items?{params}")
-            recent_params = urllib.parse.urlencode({"f": "json", "limit": 10000, "hydrologic_unit_code": "1601", "parameter_code": "00060", "end": "P6M"})
-            recent = features_paged(f"{BASE}/time-series-metadata/items?{recent_params}")
-            boundary = request_json(BOUNDARY_URL)
-            return sites, recent, boundary
-        def ready(result):
-            sites, recent, boundary = result
-            self.gages = []
+            gages = {}
             for feature in sites:
-                p = feature.get("properties", {})
-                coords = feature.get("geometry", {}).get("coordinates", [])
+                p = feature.get("properties") or {}
+                coords = (feature.get("geometry") or {}).get("coordinates") or []
+                number = p.get("monitoring_location_number")
+                if not number:
+                    continue
                 try:
-                    g = Gage(str(p.get("id") or p.get("monitoring_location_id")), str(p.get("monitoring_location_number", "")),
-                        str(p.get("monitoring_location_name") or p.get("monitoring_location_number") or "USGS site"), float(coords[1]), float(coords[0]),
-                        float(p["drainage_area"]) if p.get("drainage_area") not in (None, "") else None, p)
-                    if g.id and math.isfinite(g.lat) and math.isfinite(g.lon): self.gages.append(g)
-                except (IndexError, ValueError, TypeError): continue
-            self.gages.sort(key=lambda g: (g.name.casefold(), g.number))
-            self.recent_ids = {str(f.get("properties", {}).get("monitoring_location_id")) for f in recent}
-            self._draw_boundary(boundary)
-            years = [str(y) for y in range(date.today().year - 1, max(date.today().year - 11, 1900), -1)]
-            self.year_combo["values"] = years
-            self.gage_combo["values"] = [f"{g.number} — {g.name}" for g in self._visible_gages()]
+                    lat, lon = float(coords[1]), float(coords[0])
+                except (IndexError, ValueError, TypeError):
+                    continue
+                if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                    continue
+                try:
+                    area = float(p.get("drainage_area"))
+                except (TypeError, ValueError):
+                    area = None
+                site_id = str(p.get("id") or p.get("monitoring_location_id") or f"USGS-{number}")
+                name = p.get("monitoring_location_name") or f"USGS {number}"
+                gages[site_id] = Gage(site_id, str(number), name, lat, lon, area, p)
+            if not gages:
+                raise ValueError("No mappable basin gages returned")
+            return sorted(gages.values(), key=lambda g: (g.name.casefold(), g.number))
+
+        def load_recent():
+            params = urllib.parse.urlencode({"f": "json", "limit": 10000, "hydrologic_unit_code": "1601", "parameter_code": "00060", "end": "P6M"})
+            records = features_paged(f"{BASE}/time-series-metadata/items?{params}")
+            return {str(site_id) for feature in records if (site_id := (feature.get("properties") or {}).get("monitoring_location_id"))}
+
+        def load_boundary():
+            boundary = request_json(BOUNDARY_URL)
+            if not boundary.get("features"):
+                raise ValueError("No basin boundary returned")
+            return boundary
+
+        def load():
+            layers = {}
+            with ThreadPoolExecutor(max_workers=3) as workers:
+                requests = {key: workers.submit(fetch) for key, fetch in (
+                    ("gages", load_gages), ("recent", load_recent), ("boundary", load_boundary),
+                )}
+                for key, request in requests.items():
+                    try:
+                        layers[key] = request.result()
+                    except (OSError, ValueError):
+                        continue
+            return layers
+
+        def ready(layers):
+            messages = []
+            if "gages" in layers:
+                self.gages = layers["gages"]
+                self.has_live_gages = True
+                self.refresh_label.configure(text="Last refreshed " + datetime.now().astimezone().strftime("%I:%M %p %Z"))
+            elif self.has_live_gages:
+                messages.append("Live gage list unavailable. Showing previously loaded gages.")
+            else:
+                self.gages = list(REFERENCE_GAGES)
+                self.refresh_label.configure(text="Live gage list unavailable")
+                messages.append("Showing three reference gages because the live USGS list is unavailable.")
+
+            if "recent" in layers:
+                self.recent_ids = layers["recent"]
+            self.recent_ids.intersection_update(gage.id for gage in self.gages)
+            if "recent" not in layers and self.has_live_gages:
+                messages.append("Recent reporting filter could not be refreshed.")
+
+            if "boundary" in layers:
+                self._draw_boundary(layers["boundary"])
+            else:
+                messages.append("Basin boundary could not be refreshed.")
+
+            visible = self._visible_gages()
+            previous_id = self.selected.id if self.selected else "USGS-10011500"
+            preferred = next((g for g in visible if g.id == previous_id), visible[0])
             self._render_markers()
             self._init_comparison()
-            self.refresh_label.configure(text="Last refreshed " + datetime.now().astimezone().strftime("%I:%M %p %Z"))
-            self.map_error.set(f"Loaded {len(self.gages)} Bear River stream sites. Refresh available data from marker details.")
-            preferred = next((g for g in self.gages if g.number == "10011500"), self.gages[0] if self.gages else None)
-            if preferred: self._select_gage(preferred)
+            if messages:
+                self.map_error.set(" ".join([*messages, "Click Refresh to retry."]))
+            else:
+                self.map_error.set(f"Loaded {len(self.gages)} Bear River stream sites.")
+            self._select_gage(preferred)
             self._load_marker_statuses()
         self._background(load, ready, self._show_error)
 
     def _draw_boundary(self, geojson):
         if not self.map: return
+        self.map.delete_all_polygon()
         features = geojson.get("features", [])
         for feature in features:
             geometry = feature.get("geometry", {})
